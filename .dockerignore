@@ -1,0 +1,10 @@
+**
+!Dockerfile
+!nginx.conf
+!dist
+!dist/index.html
+!dist/style.css
+!dist/app.js
+!dist/model.mjs
+!dist/assets
+!dist/assets/**

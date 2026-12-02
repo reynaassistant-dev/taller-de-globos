@@ -1,0 +1,7 @@
+services:
+  taller:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8091:80"
+      - "${TALLER_LAN_IP:-192.168.1.54}:8091:80"

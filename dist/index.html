@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Taller de diseño y modelado de globos de papel">
+<title>Taller de Globos</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header><div class="brand"><span class="logo" aria-hidden="true">✦</span>Taller de Globos</div><button id="new">Nuevo proyecto</button></header>
+<main>
+<aside><h2>Proyectos</h2><nav id="projects" aria-label="Proyectos"></nav><p class="local">Tus cambios se guardan en este navegador.</p></aside>
+<article>
+<div class="intro"><div><div id="type" class="tag">Corte recto</div><h1 id="title">Puntilla</h1></div><div id="meta"></div></div>
+<section id="workshop">
+<div class="toolbar"><div class="tabs" aria-label="Vistas"><button data-view="grid" aria-pressed="true">Cuadrícula</button><button data-view="3d" aria-pressed="false">Vista 3D</button><button data-view="original" aria-pressed="false">Referencia</button><button data-view="settings" aria-pressed="false">Configuración</button></div><button id="import">Importar imagen</button><input id="file" type="file" accept="image/*" hidden></div>
+<div class="editor">
+<div class="stage"><canvas id="drawing" width="680" height="590" aria-label="Cuadrícula editable o vista del globo"></canvas><img id="reference" alt="Imagen de referencia de la Puntilla" hidden><p id="hint"></p><div id="orbit" class="orbit" hidden aria-label="Controles de la vista 3D">
+<button data-orbit="left" aria-label="Girar a la izquierda">Izquierda</button><button data-orbit="right" aria-label="Girar a la derecha">Derecha</button>
+<button data-orbit="below">Ver desde abajo</button><button data-orbit="above">Ver desde arriba</button><button data-orbit="reset">Restablecer</button></div></div>
+<div class="details">
+<p class="note">Para convertir, recorta la imagen al contorno de una sola cara. Las medidas de la cara corresponden al diseño plano. Usa un pliego por casilla para que la cuadrícula y el 3D tomen su proporción.</p>
+<h2>Colores Papelcintas</h2><div id="palette" aria-label="Colores para pintar"></div>
+</div></div>
+<section id="settings" hidden aria-label="Configuración">
+<div class="details"><h2>Medidas y armado</h2>
+<div class="inputs">
+<label>Ancho del pliego (cm)<input id="sheetW" required type="number" min="1" max="1000" step="any"></label><label>Alto del pliego (cm)<input id="sheetH" required type="number" min="1" max="1000" step="any"></label>
+<label>Ancho de la cara (cm)<input id="faceW" required type="number" min="1" max="10000" step="any"></label><label>Alto de la cara (cm)<input id="faceH" required type="number" min="1" max="10000" step="any"></label>
+<label>Columnas<input id="cols" required type="number" min="2" max="60"></label><label>Filas<input id="rows" required type="number" min="3" max="90"></label>
+<label>Caras iguales<input id="faces" required type="number" min="3" max="14"></label><label>Ancho máximo (% desde arriba)<input id="belly" required type="number" min="10" max="90" step="any"></label>
+</div>
+<div class="actions"><button id="apply">Actualizar medidas</button><button id="fitSheets">Usar un pliego por casilla</button><button id="convert">Estandarizar imagen</button></div>
+</div>
+<div class="details"><h2>Total de pliegos</h2><p id="sheets-total" class="total"></p><p id="sheets-detail"></p><p class="note">Suma del mínimo de pliegos enteros de cada color. El corte puede requerir más pliegos por el acomodo y los márgenes.</p>
+<h2>Diagonales y recortes</h2><p id="diagonal"></p><p id="border-cuts"></p><p id="cut-breakdown"></p></div>
+<div class="details sheet-guide"><h2>Cortes sobre el pliego</h2>
+<div class="sheet-examples">
+<figure><div class="sheet full-cut" role="img"><span></span></div><figcaption><strong>Esquina a esquina</strong><br>Dos piezas de ½ pliego</figcaption></figure>
+<figure><div class="sheet middle-cut" role="img"><span></span></div><figcaption><strong>Esquina al punto medio</strong><br>¾ de pliego y un recorte de ¼</figcaption></figure>
+</div><p id="sheet-caption" class="note"></p></div>
+</section>
+<p id="status" role="status"></p>
+<div class="table-head"><div><h2>Conteo por color</h2><p id="summary"></p></div><div class="actions"><button id="csv">Descargar CSV</button><button id="json">Descargar JSON</button><button id="obj">Descargar 3D</button></div></div>
+<div class="table-wrap"><table><thead><tr><th>Color</th><th>Piezas por cara</th><th>Piezas totales</th><th>Área total (cm²)</th><th>Pliegos mín.</th></tr></thead><tbody id="counts"></tbody><tfoot><tr><th scope="row">Total</th><td id="total-face"></td><td id="total-pieces"></td><td id="total-area"></td><td id="total-sheets"></td></tr></tfoot></table></div>
+<p class="note">Los pliegos mínimos se calculan por área. Incluyen el área visible de los recortes de borde. El corte real depende de márgenes, desperdicio y acomodo.</p>
+</section>
+<section id="archive" hidden><div class="arch"><img src="assets/raios.png" alt="Raios do Sol en 3D con grecas de colores"><div><h2>Grecas difuminadas</h2><p>3 m de largo plano · 14 gajos · 65 filas</p><a href="assets/raios-molde.pdf">Molde para plotter</a><a href="assets/raios-cuadricula.pdf">Cuadrícula de color</a><a href="assets/raios.blend" download>Modelo Blender</a></div></div></section>
+</article>
+</main>
+<dialog id="create"><form id="createForm"><h2>Nueva Puntilla</h2><label>Nombre del proyecto<input name="name" required maxlength="80" placeholder="Puntilla de colores"></label><div class="actions"><button type="button" id="cancel">Cancelar</button><button class="primary">Crear proyecto</button></div></form></dialog>
+</body></html>
