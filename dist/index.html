@@ -14,7 +14,7 @@
 <article>
 <div class="intro"><div><div id="type" class="tag">Corte recto</div><h1 id="title">Puntilla</h1></div><div id="meta"></div></div>
 <section id="workshop">
-<div class="toolbar"><div class="tabs" aria-label="Vistas"><button data-view="grid" aria-pressed="true">Cuadrícula</button><button data-view="3d" aria-pressed="false">Vista 3D</button><button data-view="original" aria-pressed="false">Referencia</button><button data-view="settings" aria-pressed="false">Configuración</button></div><button id="import">Importar imagen</button><input id="file" type="file" accept="image/*" hidden></div>
+<div class="toolbar"><div class="tabs" aria-label="Vistas"><button data-view="grid" aria-pressed="true">Cuadrícula</button><button data-view="3d" aria-pressed="false">Vista 3D</button><button data-view="original" aria-pressed="false">Referencia</button><button data-view="settings" aria-pressed="false">Configuración</button><button data-view="guide" aria-pressed="false">Materiales y armado</button></div><button id="import">Importar imagen</button><input id="file" type="file" accept="image/*" hidden></div>
 <div class="editor">
 <div class="stage"><canvas id="drawing" width="680" height="590" aria-label="Cuadrícula editable o vista del globo"></canvas><img id="reference" alt="Imagen de referencia de la Puntilla" hidden><p id="hint"></p><div id="orbit" class="orbit" hidden aria-label="Controles de la vista 3D">
 <button data-orbit="left" aria-label="Girar a la izquierda">Izquierda</button><button data-orbit="right" aria-label="Girar a la derecha">Derecha</button>
@@ -41,6 +41,41 @@
 <figure><div class="sheet full-cut" role="img"><span></span></div><figcaption><strong>Esquina a esquina</strong><br>Dos piezas de ½ pliego</figcaption></figure>
 <figure><div class="sheet middle-cut" role="img"><span></span></div><figcaption><strong>Esquina al punto medio</strong><br>¾ de pliego y un recorte de ¼</figcaption></figure>
 </div><p id="sheet-caption" class="note"></p></div>
+</section>
+<section id="guide" hidden aria-label="Materiales y armado">
+<div class="details warn"><h2>Antes de empezar</h2><p>Un globo con mecha es fuego que vuela: puede caer encendido sobre bosques, techos o redes eléctricas, y cruzarse con aviones. En Colombia, el Código de Seguridad y Convivencia Ciudadana (Ley 1801 de 2016) sanciona usar globos sin cumplir los requisitos de la norma, y muchas alcaldías prohíben elevarlos. Consulta la norma de tu municipio. Este taller sirve para diseñar, contar material y armar globos de exhibición.</p></div>
+<div class="details"><h2>Materiales para este globo</h2><ul id="materials" class="materials"></ul><p class="note">Las medidas del aro y de la boca dependen del tamaño del globo y no se calculan aquí.</p></div>
+<div class="details"><h2>Armado paso a paso</h2><ol class="steps">
+<li><strong>Diseña y cuenta.</strong> Pinta una cara en la cuadrícula y revisa el conteo por color. Todas las caras repiten el mismo dibujo.</li>
+<li><strong>Prepara las hojas.</strong> Que todas tengan el mismo tamaño y estén bien escuadradas, porque cualquier diferencia se acumula de casilla en casilla.</li>
+<li><strong>Corta los bordes.</strong> Las casillas que tocan el contorno llevan corte diagonal. En Configuración verás cuántas son y de qué tamaño.</li>
+<li><strong>Arma cada cara.</strong> Pega las hojas fila por fila siguiendo la cuadrícula, con poca cola vinílica y bien repartida.</li>
+<li><strong>Une las caras.</strong> Pega cada cara con la siguiente por sus bordes inclinados, hasta cerrar el globo, y sella bien la punta superior.</li>
+<li><strong>Pon la boca.</strong> Fija el aro de alambre en la boca, cruza la araña por el centro y amarra en ella las buchas.</li>
+<li><strong>Revisa.</strong> Busca huecos, uniones despegadas y papel roto antes de inflarlo. Un globo con fugas no sube y se puede quemar.</li>
+<li><strong>Equilibra.</strong> Si el globo lo pide, agrega lastre abajo para que suba derecho.</li>
+</ol></div>
+<div class="details"><h2>Otros globos de corte recto</h2><p class="note">Datos de referencia de los globeros para el tamaño de ejemplo de cada tipo. Por ahora el taller diseña Cojín y Puntilla.</p>
+<div class="table-wrap"><table class="ref"><thead><tr><th>Tipo</th><th>Gajos</th><th>Hojas</th><th>Alambre del aro</th><th>Cómo es</th></tr></thead><tbody>
+<tr><td>Cojín o rombo</td><td>4</td><td>16</td><td>1,2 mm</td><td>Cuatro rombos con el ancho máximo a media altura.</td></tr>
+<tr><td>Caja</td><td>4</td><td>16</td><td>1,2 mm</td><td>Cuatro caras con aro cuadrado; parecido al cojín.</td></tr>
+<tr><td>Puntilla o clavo</td><td>4</td><td>24</td><td>1,2 mm</td><td>Cuatro caras con el ancho máximo a un tercio de la altura: una punta corta y otra larga.</td></tr>
+<tr><td>Tricornio</td><td>3</td><td>27</td><td>1,5 mm</td><td>Tres caras con aro triangular o redondo.</td></tr>
+<tr><td>Facetado</td><td>6</td><td>12</td><td>1,2 mm</td><td>Seis caras; paso previo a los globos de más gajos.</td></tr>
+<tr><td>Trompo</td><td>6</td><td>24</td><td>1,2 mm</td><td>Seis caras con aro hexagonal o redondo. Pide experiencia.</td></tr>
+<tr><td>Barrica</td><td>8</td><td>16</td><td>1,2 mm (araña)</td><td>Ocho gajos; mucho volumen por cada hoja.</td></tr>
+<tr><td>Estrella</td><td>10</td><td>20</td><td>1,2 mm</td><td>Cinco puntas; se luce más de día.</td></tr>
+<tr><td>Facirica</td><td>12</td><td>24</td><td>1,5 mm</td><td>Mezcla del facetado con el globo de doce gajos.</td></tr>
+</tbody></table></div></div>
+<div class="details"><h2>Palabras del oficio</h2><dl class="glossary">
+<div><dt>Cara o gajo</dt><dd>Cada una de las piezas iguales que forman la envoltura.</dd></div>
+<div><dt>Pliego u hoja</dt><dd>La unidad de papel; aquí, papel seda de 50 × 70 cm.</dd></div>
+<div><dt>Boca o candileja</dt><dd>La abertura de abajo, por donde entra el aire caliente.</dd></div>
+<div><dt>Aro</dt><dd>El marco de alambre que mantiene abierta la boca.</dd></div>
+<div><dt>Araña</dt><dd>Los alambres que cruzan la boca y sostienen las buchas.</dd></div>
+<div><dt>Buchas</dt><dd>Rollos de papel que van en el centro de la araña.</dd></div>
+<div><dt>Lastre</dt><dd>Peso que se pone abajo para que el globo suba derecho.</dd></div>
+</dl></div>
 </section>
 <p id="status" role="status"></p>
 <div class="table-head"><div><h2>Conteo por color</h2><p id="summary"></p></div><div class="actions"><button id="csv">Descargar CSV</button><button id="json">Descargar JSON</button><button id="png">Descargar imagen</button><button id="obj">Descargar 3D</button></div></div>

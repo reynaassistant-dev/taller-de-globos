@@ -81,7 +81,20 @@ function refresh(){
   tables();
   render();
 }
+function materials(){
+  const kind=typeOf(project);
+  const items=[
+    `${fmt(moldSheets(project))} hojas de papel seda de ${fmt(project.sheetW)} × ${fmt(project.sheetH)} cm, repartidas por color como dice el conteo de abajo. Compra algunas de más para errores de corte.`,
+    "Cola vinílica (pegante blanco) y un pincel o una espátula delgada.",
+    `Alambre galvanizado de 1,2 mm para el aro (${kind.ring}) y para la araña.`,
+    `Buchas: ${kind.buchas}, hechas con papel de cocina enrollado.`,
+    `Lastre: ${kind.ballast}.`,
+    "Regla metálica, cúter o tijeras, y una superficie plana para pegar."
+  ];
+  $("materials").replaceChildren(...items.map(text=>{const li=document.createElement("li");li.textContent=text;return li;}));
+}
 function tables(){
+  materials();
   const items=tally(project,layout);
   const sum=totals(items);
   $("summary").textContent=`${plural(sum.total,"pieza coloreada","piezas coloreadas")} · ${plural(items.length,"color","colores")} · ${fmt(sum.pliegos)} pliegos mín.`;
@@ -145,8 +158,9 @@ function paint(poly,fill,stroke){
 }
 function render(){
   const original=view==="original";
-  const settings=view==="settings";
-  $("settings").hidden=!settings;
+  const settings=view==="settings"||view==="guide";
+  $("settings").hidden=view!=="settings";
+  $("guide").hidden=view!=="guide";
   const editor=document.querySelector(".editor");
   editor.hidden=settings;
   editor.classList.toggle("preview-3d",view==="3d");

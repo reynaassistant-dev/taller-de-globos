@@ -44,3 +44,9 @@ test("un tamaño fuera de la escala se rechaza", () => {
   assert.throws(() => preset("cojin", 5));
   assert.throws(() => preset("tricornio", 4));
 });
+
+test("cada tipo trae los datos de armado", () => {
+  for (const kind of Object.values(types)) {
+    for (const key of ["ring", "buchas", "ballast"]) assert.ok(kind[key], `${kind.name} ${key}`);
+  }
+});
