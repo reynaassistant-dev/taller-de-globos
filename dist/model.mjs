@@ -99,8 +99,10 @@ const range=(from,to,step=1)=>Array.from({length:Math.floor((to-from)/step)+1},(
 // Escala de tamaños de los globeros: el tamaño se nombra por el lado de la cuadrícula
 // y el total de hojas sale de que cada cara ocupa la mitad de su rectángulo.
 export const types={
-  puntilla:{name:"Puntilla",faces:4,belly:100/3,sizes:range(2,30),grid:k=>({cols:2*k,rows:3*k})},
-  cojin:{name:"Cojín",faces:4,belly:50,sizes:range(4,80,2),grid:n=>({cols:n,rows:n})}
+  puntilla:{name:"Puntilla",faces:4,belly:100/3,sizes:range(2,30),grid:k=>({cols:2*k,rows:3*k}),
+    ring:"cuadrado o redondo",buchas:"2 rollos de unos 10 cm de largo y 3,5 cm de diámetro",ballast:"opcional"},
+  cojin:{name:"Cojín",faces:4,belly:50,sizes:range(4,80,2),grid:n=>({cols:n,rows:n}),
+    ring:"cuadrado",buchas:"2 rollos de unos 8 cm de largo y 3 cm de diámetro",ballast:"necesario"}
 };
 export const typeOf=project=>types[project.type]||types.puntilla;
 export function moldSheets(project){
