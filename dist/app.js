@@ -1,8 +1,8 @@
-import {palette,colors,defaults,cells,area,tally,surfaces,foldedDimensions,rgb} from "./model.mjs";
+import {palette,colors,defaults,cells,area,tally,surfaces,foldedDimensions,rgb,types,typeOf,moldSheets,preset} from "./model.mjs";
 const $=id=>document.getElementById(id);
 const canvas=$("drawing"), ctx=canvas.getContext("2d");
 const storage="taller-globos-v1";
-const seed={id:"puntilla",name:"Puntilla",source:"assets/puntilla.jpg",...defaults,pixels:[]};
+const seed={id:"puntilla",name:"Puntilla",type:"puntilla",source:"assets/puntilla.jpg",...defaults,pixels:[]};
 let projects;
 try{projects=JSON.parse(localStorage.getItem(storage))||[seed];}catch{projects=[seed];}
 const totals=items=>items.reduce((sum,item)=>({
@@ -21,6 +21,7 @@ if(oldFace){
 let project=projects[0], view="grid", color="1018", layout=[], mesh=[], angle=-.7, tilt=.23, drag;
 const fields=["sheetW","sheetH","faceW","faceH","cols","rows","faces","belly"];
 const fmt=value=>Number(value).toLocaleString("es-CO",{maximumFractionDigits:2});
+const plural=(n,one,many)=>`${fmt(n)} ${n===1?one:many}`;
 const status=message=>{$("status").textContent=message;};
 function save(){
   try{localStorage.setItem(storage,JSON.stringify(projects));}
@@ -41,7 +42,7 @@ function open(item){
   view="grid";
   renderProjects();
   $("title").textContent=item.name;
-  $("type").textContent=item.id==="raios"?"Taqueado":"Corte recto";
+  $("type").textContent=item.id==="raios"?"Taqueado":`Corte recto · ${typeOf(item).name}`;
   $("workshop").hidden=item.id==="raios";
   $("archive").hidden=item.id!=="raios";
   if(item.id==="raios"){$("meta").textContent="14 gajos";return;}
@@ -57,16 +58,17 @@ function setReference(){
 function refresh(){
   layout=cells(project);
   mesh=[];
-  $("meta").textContent=`${project.faces} caras · ${project.sheetW} × ${project.sheetH} cm por pliego`;
+  $("meta").textContent=`${project.faces} caras · ${fmt(moldSheets(project))} hojas · ${project.sheetW} × ${project.sheetH} cm por pliego`;
   tables();
   render();
 }
 function tables(){
   const items=tally(project,layout);
   const sum=totals(items);
-  $("summary").textContent=`${fmt(sum.total)} piezas coloreadas · ${items.length} colores · ${fmt(sum.pliegos)} pliegos mín.`;
+  $("summary").textContent=`${plural(sum.total,"pieza coloreada","piezas coloreadas")} · ${plural(items.length,"color","colores")} · ${fmt(sum.pliegos)} pliegos mín.`;
   $("sheets-total").textContent=`${fmt(sum.pliegos)} pliegos mínimos`;
-  $("sheets-detail").textContent=`${project.faces} caras · ${items.length} colores · Pliego de ${fmt(project.sheetW)} × ${fmt(project.sheetH)} cm`;
+  $("mold-sheets").textContent=`El molde completo equivale a ${fmt(moldSheets(project))} hojas de ${fmt(project.sheetW)} × ${fmt(project.sheetH)} cm.`;
+  $("sheets-detail").textContent=`${project.faces} caras · ${plural(items.length,"color","colores")} · Pliego de ${fmt(project.sheetW)} × ${fmt(project.sheetH)} cm`;
   $("sheet-caption").textContent=`Ancho ${fmt(project.sheetW)} cm · Alto ${fmt(project.sheetH)} cm · Punto medio del borde inferior a ${fmt(project.sheetW/2)} cm.`;
   for(const [index,sheet] of [...document.querySelectorAll(".sheet")].entries()){
     sheet.style.aspectRatio=`${project.sheetW} / ${project.sheetH}`;
@@ -251,7 +253,7 @@ function loadImage(src){
 }
 async function convert({initial=false}={}){
   const item=project;
-  if(!item.source){status("Importa primero una imagen de una cara de Puntilla.");return;}
+  if(!item.source){status("Importa primero una imagen de una sola cara del globo.");return;}
   try{
     const image=await loadImage(item.source);
     if(project!==item)return;
@@ -363,6 +365,25 @@ $("obj").onclick=()=>{
     `element face ${faces.length}`,"property list uchar int vertex_indices","end_header"];
   download([...header,...vertices,...faces].join("\n")+"\n","ply","application/octet-stream");
 };
+const sizeLabel=size=>`${size} × ${size}`;
+function fillSizes(){
+  const type=$("newType").value,kind=types[type];
+  const pick=kind.sizes.includes(10)?10:kind.sizes[0];
+  $("newSize").replaceChildren(...kind.sizes.map(size=>{
+    const option=new Option(`${sizeLabel(size)} · ${fmt(moldSheets(preset(type,size)))} hojas`,size);
+    option.selected=size===pick;
+    return option;
+  }));
+  showSheets();
+}
+function showSheets(){
+  const p=preset($("newType").value,Number($("newSize").value));
+  $("newSheets").textContent=`${p.faces} caras · cuadrícula de ${p.cols} × ${p.rows} hojas por cara · ${fmt(moldSheets(p))} hojas de ${p.sheetW} × ${p.sheetH} cm en total.`;
+}
+$("newType").replaceChildren(...Object.entries(types).map(([key,kind])=>new Option(kind.name,key)));
+$("newType").onchange=fillSizes;
+$("newSize").onchange=showSheets;
+fillSizes();
 $("new").onclick=()=>$("create").showModal();
 $("cancel").onclick=()=>$("create").close();
 $("createForm").onsubmit=event=>{
@@ -370,11 +391,12 @@ $("createForm").onsubmit=event=>{
   const name=new FormData(event.target).get("name").trim();
   if(!name)return;
   const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,"0")).join("");
-  const item={id,name,...defaults,pixels:[]};
+  const item={id,name,...defaults,...preset($("newType").value,Number($("newSize").value)),pixels:[]};
   projects.push(item);
   save();
   $("create").close();
   event.target.reset();
+  fillSizes();
   open(item);
   status("Importa una imagen recortada al contorno de una sola cara.");
 };

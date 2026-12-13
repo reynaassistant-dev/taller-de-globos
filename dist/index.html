@@ -28,12 +28,12 @@
 <div class="inputs">
 <label>Ancho del pliego (cm)<input id="sheetW" required type="number" min="1" max="1000" step="any"></label><label>Alto del pliego (cm)<input id="sheetH" required type="number" min="1" max="1000" step="any"></label>
 <label>Ancho de la cara (cm)<input id="faceW" required type="number" min="1" max="10000" step="any"></label><label>Alto de la cara (cm)<input id="faceH" required type="number" min="1" max="10000" step="any"></label>
-<label>Columnas<input id="cols" required type="number" min="2" max="60"></label><label>Filas<input id="rows" required type="number" min="3" max="90"></label>
+<label>Columnas<input id="cols" required type="number" min="2" max="80"></label><label>Filas<input id="rows" required type="number" min="3" max="90"></label>
 <label>Caras iguales<input id="faces" required type="number" min="3" max="14"></label><label>Ancho máximo (% desde arriba)<input id="belly" required type="number" min="10" max="90" step="any"></label>
 </div>
 <div class="actions"><button id="apply">Actualizar medidas</button><button id="fitSheets">Usar un pliego por casilla</button><button id="convert">Estandarizar imagen</button></div>
 </div>
-<div class="details"><h2>Total de pliegos</h2><p id="sheets-total" class="total"></p><p id="sheets-detail"></p><p class="note">Suma del mínimo de pliegos enteros de cada color. El corte puede requerir más pliegos por el acomodo y los márgenes.</p>
+<div class="details"><h2>Total de pliegos</h2><p id="sheets-total" class="total"></p><p id="sheets-detail"></p><p id="mold-sheets"></p><p class="note">Suma del mínimo de pliegos enteros de cada color. El corte puede requerir más pliegos por el acomodo y los márgenes.</p>
 <h2>Diagonales y recortes</h2><p id="diagonal"></p><p id="border-cuts"></p><p id="cut-breakdown"></p></div>
 <div class="details sheet-guide"><h2>Cortes sobre el pliego</h2>
 <div class="sheet-examples">
@@ -49,5 +49,5 @@
 <section id="archive" hidden><div class="arch"><img src="assets/raios.png" alt="Raios do Sol en 3D con grecas de colores"><div><h2>Grecas difuminadas</h2><p>3 m de largo plano · 14 gajos · 65 filas</p><a href="assets/raios-molde.pdf">Molde para plotter</a><a href="assets/raios-cuadricula.pdf">Cuadrícula de color</a><a href="assets/raios.blend" download>Modelo Blender</a></div></div></section>
 </article>
 </main>
-<dialog id="create"><form id="createForm"><h2>Nueva Puntilla</h2><label>Nombre del proyecto<input name="name" required maxlength="80" placeholder="Puntilla de colores"></label><div class="actions"><button type="button" id="cancel">Cancelar</button><button class="primary">Crear proyecto</button></div></form></dialog>
+<dialog id="create"><form id="createForm"><h2>Nuevo globo</h2><label>Nombre del proyecto<input name="name" required maxlength="80" placeholder="Cojín de colores"></label><label>Tipo<select id="newType" name="type"></select></label><label>Tamaño<select id="newSize" name="size"></select></label><p id="newSheets" class="note"></p><div class="actions"><button type="button" id="cancel">Cancelar</button><button class="primary">Crear proyecto</button></div></form></dialog>
 </body></html>
