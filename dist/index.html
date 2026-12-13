@@ -22,6 +22,7 @@
 <div class="details">
 <p class="note">Para convertir, recorta la imagen al contorno de una sola cara. Las medidas de la cara corresponden al diseño plano. Usa un pliego por casilla para que la cuadrícula y el 3D tomen su proporción.</p>
 <h2>Colores Papelcintas</h2><div id="palette" aria-label="Colores para pintar"></div>
+<h2 class="tools-title">Editar</h2><div class="actions tools"><button id="undo" disabled title="Ctrl+Z">Deshacer</button><button id="fill">Rellenar vacías</button><button id="clear">Limpiar cara</button></div>
 </div></div>
 <section id="settings" hidden aria-label="Configuración">
 <div class="details"><h2>Medidas y armado</h2>
@@ -42,7 +43,7 @@
 </div><p id="sheet-caption" class="note"></p></div>
 </section>
 <p id="status" role="status"></p>
-<div class="table-head"><div><h2>Conteo por color</h2><p id="summary"></p></div><div class="actions"><button id="csv">Descargar CSV</button><button id="json">Descargar JSON</button><button id="obj">Descargar 3D</button></div></div>
+<div class="table-head"><div><h2>Conteo por color</h2><p id="summary"></p></div><div class="actions"><button id="csv">Descargar CSV</button><button id="json">Descargar JSON</button><button id="png">Descargar imagen</button><button id="obj">Descargar 3D</button></div></div>
 <div class="table-wrap"><table><thead><tr><th>Color</th><th>Piezas por cara</th><th>Piezas totales</th><th>Área total (cm²)</th><th>Pliegos mín.</th></tr></thead><tbody id="counts"></tbody><tfoot><tr><th scope="row">Total</th><td id="total-face"></td><td id="total-pieces"></td><td id="total-area"></td><td id="total-sheets"></td></tr></tfoot></table></div>
 <p class="note">Los pliegos mínimos se calculan por área. Incluyen el área visible de los recortes de borde. El corte real depende de márgenes, desperdicio y acomodo.</p>
 </section>

@@ -23,6 +23,24 @@ const fields=["sheetW","sheetH","faceW","faceH","cols","rows","faces","belly"];
 const fmt=value=>Number(value).toLocaleString("es-CO",{maximumFractionDigits:2});
 const plural=(n,one,many)=>`${fmt(n)} ${n===1?one:many}`;
 const status=message=>{$("status").textContent=message;};
+const history=new Map();
+function remember(){
+  const stack=history.get(project.id)||[];
+  stack.push({pixels:[...project.pixels],...Object.fromEntries(fields.map(field=>[field,project[field]]))});
+  if(stack.length>50)stack.shift();
+  history.set(project.id,stack);
+  $("undo").disabled=false;
+}
+function undo(){
+  const stack=history.get(project.id);
+  if(!stack?.length)return;
+  Object.assign(project,stack.pop());
+  for(const field of fields)$(field).value=project[field];
+  save();
+  refresh();
+  $("undo").disabled=!stack.length;
+  status("Cambio deshecho.");
+}
 function save(){
   try{localStorage.setItem(storage,JSON.stringify(projects));}
   catch{status("El almacenamiento del navegador está lleno. Descarga el JSON para guardar los cambios.");}
@@ -47,6 +65,7 @@ function open(item){
   $("archive").hidden=item.id!=="raios";
   if(item.id==="raios"){$("meta").textContent="14 gajos";return;}
   for(const field of fields) $(field).value=item[field];
+  $("undo").disabled=!history.get(item.id)?.length;
   setReference();
   refresh();
   if(item.source&&!item.pixels.length) convert({initial:true});
@@ -195,6 +214,8 @@ function assignPixel(event){
     const [c,d]=cell.poly[(i+1)%cell.poly.length];
     return (c-a)*(v-b)-(d-b)*(u-a)>=-1e-8;
   }))return;
+  if(project.pixels[cell.index]===color)return;
+  remember();
   project.pixels[cell.index]=color;
   mesh=[];
   save();
@@ -285,6 +306,7 @@ async function convert({initial=false}={}){
       }
       pixels[cell.index]=[...votes].sort((a,b)=>b[1]-a[1])[0][0];
     }
+    if(!initial&&project===item)remember();
     item.pixels=pixels;
     save();
     view="grid";
@@ -315,6 +337,7 @@ $("file").onchange=async()=>{
 };
 $("apply").onclick=()=>{
   for(const field of fields)if(!$(field).reportValidity())return;
+  remember();
   const old={cols:project.cols,rows:project.rows,pixels:project.pixels};
   for(const field of fields)project[field]=Number($(field).value);
   if(old.cols!==project.cols||old.rows!==project.rows){
@@ -336,6 +359,41 @@ $("fitSheets").onclick=()=>{
   $("apply").click();
 };
 $("convert").onclick=()=>convert();
+$("undo").onclick=undo;
+document.addEventListener("keydown",event=>{
+  if((event.ctrlKey||event.metaKey)&&!event.shiftKey&&event.key.toLowerCase()==="z"&&!event.target.closest("input,select,textarea")&&!$("workshop").hidden){
+    event.preventDefault();
+    undo();
+  }
+});
+$("clear").onclick=()=>{
+  if(!project.pixels.some(code=>colors[code]))return status("La cara ya está vacía.");
+  remember();
+  project.pixels=project.pixels.map(()=>null);
+  save();
+  refresh();
+  status("Cara limpia. Puedes deshacerlo.");
+};
+$("fill").onclick=()=>{
+  const empty=layout.filter(cell=>!colors[project.pixels[cell.index]]);
+  if(!empty.length)return status("No hay casillas vacías.");
+  remember();
+  for(const cell of empty)project.pixels[cell.index]=color;
+  save();
+  refresh();
+  status(`${fmt(empty.length)} casillas rellenadas con ${colors[color].name}.`);
+};
+$("png").onclick=()=>{
+  if(view!=="grid"&&view!=="3d"){view="grid";render();}
+  const out=document.createElement("canvas");
+  out.width=canvas.width;
+  out.height=canvas.height;
+  const g=out.getContext("2d");
+  g.fillStyle="white";
+  g.fillRect(0,0,out.width,out.height);
+  g.drawImage(canvas,0,0);
+  out.toBlob(blob=>download(blob,view==="3d"?"3d.png":"png","image/png"),"image/png");
+};
 function download(data,extension,mime){
   const a=document.createElement("a"),url=URL.createObjectURL(new Blob([data],{type:mime}));
   a.download=`${project.name.replace(/[^\p{L}\p{N}]+/gu,"-")}.${extension}`;
