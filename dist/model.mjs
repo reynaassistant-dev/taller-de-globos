@@ -95,3 +95,20 @@ export function rgb(hex){
   if(hex.length===4) hex="#"+[...hex.slice(1)].map(c=>c+c).join("");
   return [1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
 }
+const range=(from,to,step=1)=>Array.from({length:Math.floor((to-from)/step)+1},(_,i)=>from+i*step);
+// Escala de tamaños de los globeros: el tamaño se nombra por el lado de la cuadrícula
+// y el total de hojas sale de que cada cara ocupa la mitad de su rectángulo.
+export const types={
+  puntilla:{name:"Puntilla",faces:4,belly:100/3,sizes:range(2,30),grid:k=>({cols:2*k,rows:3*k})},
+  cojin:{name:"Cojín",faces:4,belly:50,sizes:range(4,80,2),grid:n=>({cols:n,rows:n})}
+};
+export const typeOf=project=>types[project.type]||types.puntilla;
+export function moldSheets(project){
+  return project.cols*project.rows*project.faces/2;
+}
+export function preset(type,size,sheetW=defaults.sheetW,sheetH=defaults.sheetH){
+  const kind=types[type];
+  if(!kind||!kind.sizes.includes(size))throw new Error("Tipo o tamaño no disponible.");
+  const {cols,rows}=kind.grid(size);
+  return {type,size,faces:kind.faces,belly:kind.belly,sheetW,sheetH,cols,rows,faceW:cols*sheetW,faceH:rows*sheetH};
+}
