@@ -1,4 +1,4 @@
-import {palette,colors,defaults,cells,area,tally,surfaces,foldedDimensions,rgb,types,typeOf,moldSheets,preset} from "./model.mjs";
+import {palette,chromatic,colors,defaults,cells,area,tally,surfaces,foldedDimensions,rgb,types,typeOf,moldSheets,preset} from "./model.mjs";
 const $=id=>document.getElementById(id);
 const canvas=$("drawing"), ctx=canvas.getContext("2d");
 const storage="taller-globos-v1";
@@ -188,7 +188,7 @@ function tables(){
     const swatch=document.createElement("span");
     swatch.className="swatch";
     swatch.style.background=item.hex;
-    name.append(swatch,`${item.code} ${item.name}`);
+    name.append(swatch,item.name);
     row.append(name);
     for(const value of [item.pieces,item.total,item.cm2,item.pliegos]){
       const td=document.createElement("td");
@@ -351,17 +351,14 @@ phone.addEventListener("change",render);
 function showColor(){$("colorName").textContent=`· ${colors[color].name}`;}
 function paintPalette(){
   showColor();
-  $("palette").replaceChildren(...palette.map(item=>{
+  $("palette").replaceChildren(...chromatic.map(item=>{
     const btn=document.createElement("button"),swatch=document.createElement("span");
     btn.title=item.name;
-    btn.setAttribute("aria-label",`${item.code} ${item.name}`);
+    btn.setAttribute("aria-label",item.name);
     btn.setAttribute("aria-pressed",String(item.code===color));
     swatch.className="swatch";
     swatch.style.background=item.hex;
-    const code=document.createElement("span");
-    code.className="code";
-    code.textContent=item.code;
-    btn.append(swatch,code);
+    btn.append(swatch);
     btn.onclick=()=>{
       color=item.code;
       showColor();
