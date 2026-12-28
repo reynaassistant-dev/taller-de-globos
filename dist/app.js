@@ -22,7 +22,48 @@ let project=projects[0], view="grid", color="1018", layout=[], mesh=[], angle=-.
 const fields=["sheetW","sheetH","faceW","faceH","cols","rows","faces","belly"];
 const fmt=value=>Number(value).toLocaleString("es-CO",{maximumFractionDigits:2});
 const plural=(n,one,many)=>`${fmt(n)} ${n===1?one:many}`;
-const status=message=>{$("status").textContent=message;};
+let statusTimer;
+const status=message=>{
+  $("status").textContent=message;
+  // En el celular el aviso flota sobre la página y se quita solo.
+  $("status").classList.toggle("show",Boolean(message));
+  clearTimeout(statusTimer);
+  statusTimer=setTimeout(()=>$("status").classList.remove("show"),4500);
+};
+const phone=matchMedia("(max-width:850px)");
+const size={w:680,h:590};
+const zooms=[1,1.5,2,3];
+let zoom=1;
+// Medidas lógicas del dibujo: en el celular la cara usa todo el espacio libre.
+function fitCanvas(){
+  size.h=590;
+  if(phone.matches){
+    // Espacio entre el comienzo del dibujo y la paleta fija, para ver el globo completo.
+    const box=$("canvasBox"),dock=document.querySelector(".dock");
+    const free=document.documentElement.clientHeight-(box.getBoundingClientRect().top+scrollY)-dock.offsetHeight-document.querySelector(".tabs").offsetHeight-14;
+    const height=Math.max(220,free);
+    box.style.setProperty("--room",`${height}px`);
+    const room=height*size.w/box.clientWidth;
+    size.h=view==="3d"?740:Math.round(Math.min(room,640*project.faceH/project.faceW+20));
+  }
+  const level=view==="grid"?zoom:1;
+  const density=level>1?3:2;
+  if(canvas.width!==size.w*density||canvas.height!==size.h*density){
+    canvas.width=size.w*density;
+    canvas.height=size.h*density;
+  }
+  canvas.style.width=`${level*100}%`;
+  ctx.setTransform(density,0,0,density,0,0);
+  $("canvasBox").classList.toggle("zoomed",level>1);
+}
+function setZoom(next){
+  const box=$("canvasBox");
+  const cx=(box.scrollLeft+box.clientWidth/2)/box.scrollWidth,cy=(box.scrollTop+box.clientHeight/2)/box.scrollHeight;
+  zoom=next;
+  render();
+  box.scrollLeft=cx*box.scrollWidth-box.clientWidth/2;
+  box.scrollTop=cy*box.scrollHeight-box.clientHeight/2;
+}
 const history=new Map();
 function remember(){
   const stack=history.get(project.id)||[];
@@ -58,6 +99,7 @@ function open(item){
   project=item;
   status("");
   view="grid";
+  zoom=1;
   renderProjects();
   $("title").textContent=item.name;
   $("type").textContent=item.id==="raios"?"Taqueado":`Corte recto · ${typeOf(item).name}`;
@@ -144,9 +186,10 @@ function tables(){
   }));
 }
 function bounds(){
-  const scale=Math.min(580/project.faceW,532/project.faceH);
+  const margin=phone.matches?20:50;
+  const scale=Math.min((size.w-2*margin)/project.faceW,(size.h-(phone.matches?20:58))/project.faceH);
   const w=scale*project.faceW,h=scale*project.faceH;
-  return [(canvas.width-w)/2,(canvas.height-h)/2,w,h];
+  return [(size.w-w)/2,(size.h-h)/2,w,h];
 }
 function paint(poly,fill,stroke){
   ctx.beginPath();
@@ -164,10 +207,15 @@ function render(){
   const editor=document.querySelector(".editor");
   editor.hidden=settings;
   editor.classList.toggle("preview-3d",view==="3d");
+  $("workshop").dataset.view=view;
   $("orbit").hidden=view!=="3d";
+  $("zoom").hidden=view!=="grid";
+  $("zoomOut").disabled=zoom===zooms[0];
+  $("zoomIn").disabled=zoom===zooms.at(-1);
+  $("zoomLevel").textContent=`${fmt(zoom*100)} %`;
   canvas.classList.toggle("orbit-canvas",view==="3d");
   $("reference").hidden=!original||!project.source;
-  canvas.hidden=original;
+  $("canvasBox").hidden=original;
   for(const button of document.querySelectorAll("[data-view]")){
     button.setAttribute("aria-pressed",String(button.dataset.view===view));
   }
@@ -175,7 +223,8 @@ function render(){
     view==="3d"?"Arrastra para girar la maqueta. Las caras repiten el mismo patrón.":
       "Selecciona un color y toca una casilla para corregirla.";
   if(original||settings)return;
-  ctx.clearRect(0,0,canvas.width,canvas.height);
+  fitCanvas();
+  ctx.clearRect(0,0,size.w,size.h);
   if(view==="grid"){
     const [x,y,w,h]=bounds();
     for(const cell of layout)paint(cell.poly.map(([u,v])=>[x+u*w,y+v*h]),colors[project.pixels[cell.index]]?.hex||"#eeedf4","#aaa6b8");
@@ -199,13 +248,13 @@ function render(){
   const c=Math.cos(angle),s=Math.sin(angle),v=Math.cos(tilt),u=Math.sin(tilt);
   const radius=project.faceW/(2*Math.sin(Math.PI/project.faces));
   const extent=Math.hypot(radius,(folded.upper+folded.lower)/2);
-  const scale=Math.min(550/(2*radius),505/(2*extent));
+  const scale=Math.min((size.w-(phone.matches?40:130))/(2*radius),(size.h-(phone.matches?40:85))/(2*extent));
   const projection=mesh.map(poly=>{
     let depth=0;
     const points=poly.points.map(([x,y,z])=>{
       const a=x*c-y*s,b=x*s+y*c,h=z-(folded.upper+folded.lower)/2;
       depth+=(h*u+b*v)/poly.points.length;
-      return [340+a*scale,295-(h*v-b*u)*scale];
+      return [size.w/2+a*scale,size.h/2-(h*v-b*u)*scale];
     });
     return {...poly,points,depth};
   });
@@ -220,8 +269,8 @@ function render(){
 function assignPixel(event){
   const rect=canvas.getBoundingClientRect();
   const [x,y,w,h]=bounds();
-  const u=((event.clientX-rect.left)*canvas.width/rect.width-x)/w;
-  const v=((event.clientY-rect.top)*canvas.height/rect.height-y)/h;
+  const u=((event.clientX-rect.left)*size.w/rect.width-x)/w;
+  const v=((event.clientY-rect.top)*size.h/rect.height-y)/h;
   const col=Math.floor(u*project.cols),row=Math.floor(v*project.rows);
   const cell=layout.find(cell=>cell.col===col&&cell.row===row);
   if(!cell||!cell.poly.every(([a,b],i)=>{
@@ -237,12 +286,13 @@ function assignPixel(event){
   render();
 }
 canvas.addEventListener("pointerdown",event=>{
-  if(view==="grid"){assignPixel(event);return;}
   if(view==="3d"){
     drag=[event.clientX,event.clientY];
     canvas.setPointerCapture(event.pointerId);
   }
 });
+// Con "click" un arrastre desplaza la página y solo un toque pinta.
+canvas.addEventListener("click",event=>{if(view==="grid")assignPixel(event);});
 canvas.addEventListener("pointermove",event=>{
   if(!drag)return;
   angle+=(event.clientX-drag[0])*.01;
@@ -261,8 +311,17 @@ for(const button of document.querySelectorAll("[data-orbit]"))button.onclick=()=
   }
   render();
 };
-for(const button of document.querySelectorAll("[data-view]"))button.onclick=()=>{view=button.dataset.view;render();};
+for(const button of document.querySelectorAll("[data-view]"))button.onclick=()=>{
+  view=button.dataset.view;
+  render();
+  if(phone.matches)scrollTo(0,0);
+};
+$("zoomIn").onclick=()=>setZoom(zooms[zooms.indexOf(zoom)+1]);
+$("zoomOut").onclick=()=>setZoom(zooms[zooms.indexOf(zoom)-1]);
+phone.addEventListener("change",render);
+function showColor(){$("colorName").textContent=`· ${colors[color].name}`;}
 function paintPalette(){
+  showColor();
   $("palette").replaceChildren(...palette.map(item=>{
     const btn=document.createElement("button"),swatch=document.createElement("span");
     btn.title=item.name;
@@ -270,9 +329,13 @@ function paintPalette(){
     btn.setAttribute("aria-pressed",String(item.code===color));
     swatch.className="swatch";
     swatch.style.background=item.hex;
-    btn.append(swatch,item.code);
+    const code=document.createElement("span");
+    code.className="code";
+    code.textContent=item.code;
+    btn.append(swatch,code);
     btn.onclick=()=>{
       color=item.code;
+      showColor();
       for(const button of $("palette").children)button.setAttribute("aria-pressed",String(button===btn));
     };
     return btn;
@@ -324,7 +387,7 @@ async function convert({initial=false}={}){
     item.pixels=pixels;
     save();
     view="grid";
-    status(initial?"Referencia convertida. La cuadrícula usa un pliego vertical por casilla completa y 4 caras editables.":"Imagen convertida. Revisa la cuadrícula y corrige las casillas que lo necesiten.");
+    if(!initial||!phone.matches)status(initial?"Referencia convertida. La cuadrícula usa un pliego vertical por casilla completa y 4 caras editables.":"Imagen convertida. Revisa la cuadrícula y corrige las casillas que lo necesiten.");
     refresh();
   }catch(error){if(project===item)status(error.message);}
 }

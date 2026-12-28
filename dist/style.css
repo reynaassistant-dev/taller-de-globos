@@ -6,3 +6,51 @@ article{min-width:0}@media(max-width:850px){main{grid-template-columns:minmax(0,
 select{border:1px solid #cbd2e4;border-radius:6px;padding:.45rem .55rem;background:#fbfcff;width:100%}dialog label{margin-top:.65rem}#newSheets{margin:.6rem 0 0}
 .tools-title{margin-top:1.1rem}button:disabled{opacity:.5;cursor:default}button:disabled:hover{background:white}
 #guide{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.8rem;margin:.8rem 0}#guide .warn,#guide .details:nth-child(4),#guide .details:nth-child(5){grid-column:1/-1}.glossary{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:0 1.5rem}.glossary div{min-width:0}.warn{background:#fff6e0;border-color:#f0d58c}.warn p{margin:.3rem 0 0;line-height:1.5}.materials,.steps{margin:.3rem 0;padding-left:1.2rem;line-height:1.5}.materials li,.steps li{margin:.35rem 0}.ref td{white-space:normal;text-align:left}.ref td:last-child{min-width:16rem}.ref td:first-child{min-width:7rem}.ref td:nth-child(2),.ref td:nth-child(3){text-align:right}.ref th{text-align:left}.glossary{margin:0}.glossary dt{font-weight:700;margin-top:.55rem}.glossary dd{margin:.1rem 0 0;color:var(--muted)}@media(max-width:620px){#guide{grid-template-columns:minmax(0,1fr)}}
+/* Iconos, acercamiento y nombres cortos */
+.narrow,.tabs svg,.local-bottom{display:none}.stage{grid-template-columns:minmax(0,1fr)}.canvas-box{min-width:0;overflow:auto;overscroll-behavior-x:contain}.canvas-box.zoomed{max-height:min(70vh,640px)}.canvas-box canvas{max-width:none;touch-action:manipulation}.canvas-box canvas.orbit-canvas{touch-action:none}.zoom{display:flex;align-items:center;gap:.3rem;margin-left:auto}.zoom button{width:2.4rem;padding:.4rem 0;font-size:1.1rem;line-height:1.2}.zoom span{min-width:3.4rem;text-align:center;font-size:.875rem;color:var(--muted)}#colorName{color:var(--muted);font-weight:500}.convert-note{margin:0 0 .8rem}#workshop:not([data-view=grid]):not([data-view=original]) .convert-note{display:none}
+/* Celular y tableta: el dibujo primero, los controles al alcance del pulgar */
+@media(max-width:850px){
+:root{--nav:calc(3.9rem + env(safe-area-inset-bottom));background:#f3f1fa}
+.wide{display:none}.narrow{display:inline}.local{display:none}.local-bottom{display:block;text-align:center;padding:1rem 0 0;margin:0}
+input,select{font-size:1rem;min-height:46px}button{min-height:44px;border-radius:12px}
+header{padding:.6rem 1rem;padding-top:calc(.6rem + env(safe-area-inset-top));background:linear-gradient(120deg,#222039,#4a3292)}
+#new{background:#fbd058;border-color:#fbd058;color:#2a2140;border-radius:99px;padding:.45rem 1rem}
+main{display:block;min-height:0}
+aside{border:0;padding:.7rem 0 0}aside h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+nav{display:flex;gap:.5rem;overflow-x:auto;padding:.15rem 1rem .35rem;scrollbar-width:none}nav::-webkit-scrollbar{display:none}
+nav button{width:auto;flex:none;max-width:70vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:99px;padding:.45rem 1.05rem}
+nav button[aria-current=true]{background:var(--accent);border-color:var(--accent);color:white}
+article{padding:.55rem 1rem calc(var(--nav) + 1.25rem)}
+.intro{flex-direction:row;flex-wrap:wrap;align-items:center;gap:.1rem .6rem;margin-bottom:.6rem}.intro>div:first-child{display:flex;flex-direction:row-reverse;align-items:center;gap:.6rem;min-width:0;max-width:100%}
+h1{font-size:1.55rem;letter-spacing:-.03em;margin:0;overflow-wrap:anywhere}.tag{font-size:.75rem;padding:.2rem .55rem;border-radius:99px;flex:none}#meta{font-size:.82rem;width:100%}
+.toolbar{padding:0;border:0;background:none;flex-wrap:nowrap;justify-content:space-between}
+.toolbar>.tabs{position:fixed;z-index:5;inset:auto 0 0;width:auto;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;padding:.3rem .4rem calc(.3rem + env(safe-area-inset-bottom));background:white;border-top:1px solid var(--line);box-shadow:0 -4px 18px #2a214014}
+.tabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.15rem;border:0;background:none;padding:.3rem 0;font-size:.75rem;color:var(--muted);min-height:3.2rem}
+.tabs button[aria-pressed=true]{background:#ece4ff;color:#48288d}.tabs svg{display:block;width:1.45rem;height:1.45rem;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+.zoom{margin:0}.zoom button{width:44px}#import{margin-left:auto}
+[data-view="3d"] .toolbar>#import,[data-view=settings] .toolbar>#import,[data-view=guide] .toolbar>#import{display:none}
+.stage,.details,.table-head,.table-wrap{border-radius:16px;border-color:#e6e1f3;box-shadow:0 2px 10px #2a21400a}
+.editor{display:block;margin:.6rem 0}.stage{padding:.5rem}#hint{margin:.4rem 0 .2rem;font-size:.82rem}#reference{max-height:60vh}
+.canvas-box.zoomed{max-height:var(--room,55vh)}[data-view=grid] #hint{margin-top:1.4rem}
+.dock{position:sticky;z-index:4;bottom:var(--nav);margin-top:.6rem;padding:.6rem .7rem;box-shadow:0 -2px 20px #2a214026}
+.dock h2{font-size:.875rem;margin:0 0 .4rem}.dock .tools-title{display:none}
+#palette{flex-wrap:nowrap;overflow-x:auto;gap:.45rem;margin:0 -.7rem;padding:.25rem .7rem .4rem;scrollbar-width:none}#palette::-webkit-scrollbar{display:none}
+#palette button{position:relative;flex:none;width:44px;height:44px;padding:0;border-radius:50%;border:0;background:none}#palette .code{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}#palette .swatch{width:100%;height:100%;margin:0;border-radius:50%}#palette button[aria-pressed=true]{outline:3px solid var(--accent);outline-offset:1px}
+.dock .tools{display:grid;grid-template-columns:1fr 1.35fr 1.1fr;gap:.4rem;margin-top:.35rem}.dock .tools button{padding:.4rem .2rem;font-size:.82rem}
+[data-view=original] .dock{display:none}
+.orbit{display:grid;grid-template-columns:1fr 1fr}.orbit button{padding:.45rem .3rem}.orbit button:last-child{grid-column:1/-1}
+#settings,#guide{grid-template-columns:minmax(0,1fr);margin:0 0 .8rem}#guide .details,#settings .details{grid-column:1}.details{padding:1rem}
+#settings .inputs{align-items:end}#settings .actions{display:grid}
+.table-head{margin-top:.8rem;border-radius:16px 16px 0 0;border-bottom:0}.table-head+.table-wrap{border:1px solid #e6e1f3;border-top:0;border-radius:0 0 16px 16px}
+.downloads{display:grid;grid-template-columns:1fr 1fr;width:100%}
+.table-head+.table-wrap table{font-size:.8rem}.table-head+.table-wrap :is(th,td){padding:.6rem .35rem;white-space:normal}.table-head+.table-wrap :is(th,td):first-child{padding-left:.8rem}.table-head+.table-wrap :is(th,td):last-child{padding-right:.8rem}.table-head+.table-wrap td{font-variant-numeric:tabular-nums}
+.table-wrap:has(.ref){box-shadow:none}.ref thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.ref,.ref tbody{display:block}.ref tr{display:grid;grid-template-columns:auto auto 1fr;gap:.2rem 1.1rem;padding:.75rem 0;border-bottom:1px solid var(--line)}.ref tr:last-child{border:0}.ref :is(td,td:first-child,td:last-child,td:nth-child(2),td:nth-child(3)){padding:0;border:0;min-width:0;text-align:left}.ref td:first-child,.ref td:last-child{grid-column:1/-1}.ref td:first-child{font-weight:700}.ref td:last-child{color:var(--muted)}.ref td:nth-child(n+2):nth-child(-n+4)::before{content:attr(data-label) " ";color:var(--muted);font-size:.8rem}
+.materials,.steps{padding-left:1.3rem}.materials li,.steps li{margin:.6rem 0}
+#status{position:fixed;z-index:6;top:calc(.75rem + env(safe-area-inset-top));left:1rem;right:1rem;margin:0;padding:.8rem 1rem;border-radius:12px;background:#222039;color:white;box-shadow:0 6px 24px #0004;opacity:0;visibility:hidden;transition:opacity .2s,visibility .2s}#status.show{opacity:1;visibility:visible}
+.arch{padding:.8rem;border-radius:16px}.arch a{padding:.8rem 1rem;margin:.5rem 0;border:1px solid var(--line);border-radius:12px;text-decoration:none;font-weight:650}
+dialog{width:100%;max-width:none;margin:auto 0 0;border:0;border-radius:20px 20px 0 0;padding:1.3rem 1.1rem calc(1.3rem + env(safe-area-inset-bottom))}dialog .actions{display:grid;grid-template-columns:1fr 1.6fr}
+}
+@media(max-width:380px){.dock .tools button,#import{font-size:.76rem;white-space:nowrap}}
+@media(max-width:850px) and (max-height:700px){.dock h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.dock{padding:.35rem .7rem .5rem}}
+@media(min-width:621px) and (max-width:850px){.arch{grid-template-columns:1fr 1fr}.stage canvas{margin:auto}}
+@media(prefers-reduced-motion:reduce){#status{transition:none}}
