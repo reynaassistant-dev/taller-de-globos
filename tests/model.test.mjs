@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {types,preset,moldSheets,cells,area,tally,palette,foldedDimensions,defaults} from "../dist/model.mjs";
+import {types,preset,moldSheets,cells,area,tally,palette,chromatic,foldedDimensions,defaults} from "../dist/model.mjs";
 
 test("la escala del cojín da 2·n² hojas", () => {
   for (const [size, sheets] of [[4, 32], [6, 72], [10, 200], [80, 12800]]) {
@@ -49,4 +49,8 @@ test("cada tipo trae los datos de armado", () => {
   for (const kind of Object.values(types)) {
     for (const key of ["ring", "buchas", "ballast"]) assert.ok(kind[key], `${kind.name} ${key}`);
   }
+});
+
+test("el orden cromático trae todos los colores una sola vez", () => {
+  assert.deepEqual(chromatic.map(color => color.code).sort(), palette.map(color => color.code).sort());
 });

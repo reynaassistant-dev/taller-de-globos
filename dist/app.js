@@ -1,4 +1,4 @@
-import {palette,colors,defaults,cells,area,tally,surfaces,foldedDimensions,rgb,types,typeOf,moldSheets,preset} from "./model.mjs";
+import {palette,chromatic,colors,defaults,cells,area,tally,surfaces,foldedDimensions,rgb,types,typeOf,moldSheets,preset} from "./model.mjs";
 const $=id=>document.getElementById(id);
 const canvas=$("drawing"), ctx=canvas.getContext("2d");
 const storage="taller-globos-v1";
@@ -22,7 +22,53 @@ let project=projects[0], view="grid", color="1018", layout=[], mesh=[], angle=-.
 const fields=["sheetW","sheetH","faceW","faceH","cols","rows","faces","belly"];
 const fmt=value=>Number(value).toLocaleString("es-CO",{maximumFractionDigits:2});
 const plural=(n,one,many)=>`${fmt(n)} ${n===1?one:many}`;
-const status=message=>{$("status").textContent=message;};
+let statusTimer;
+const status=message=>{
+  $("status").textContent=message;
+  // En el celular el aviso flota sobre la página y se quita solo.
+  $("status").classList.toggle("show",Boolean(message));
+  clearTimeout(statusTimer);
+  statusTimer=setTimeout(()=>$("status").classList.remove("show"),4500);
+};
+const phone=matchMedia("(max-width:850px)");
+const size={w:680,h:590};
+const zooms=[1,1.5,2,3];
+let zoom=1,zoom3d=1;
+const minZoom3d=.5,maxZoom3d=5;
+// Medidas lógicas del dibujo: en el celular la cara usa todo el espacio libre.
+function fitCanvas(){
+  size.h=590;
+  if(phone.matches){
+    // Espacio entre el comienzo del dibujo y la paleta fija, para ver el globo completo.
+    const box=$("canvasBox"),dock=document.querySelector(".dock");
+    const free=document.documentElement.clientHeight-(box.getBoundingClientRect().top+scrollY)-dock.offsetHeight-document.querySelector(".tabs").offsetHeight-14;
+    const height=Math.max(220,free);
+    box.style.setProperty("--room",`${height}px`);
+    const room=height*size.w/box.clientWidth;
+    size.h=view==="3d"?740:Math.round(Math.min(room,640*project.faceH/project.faceW+20));
+  }
+  const level=view==="grid"?zoom:1;
+  const density=level>1?3:2;
+  if(canvas.width!==size.w*density||canvas.height!==size.h*density){
+    canvas.width=size.w*density;
+    canvas.height=size.h*density;
+  }
+  canvas.style.width=`${level*100}%`;
+  ctx.setTransform(density,0,0,density,0,0);
+  $("canvasBox").classList.toggle("zoomed",level>1);
+}
+function setZoom3d(next){
+  zoom3d=Math.max(minZoom3d,Math.min(maxZoom3d,next));
+  render();
+}
+function setZoom(next){
+  const box=$("canvasBox");
+  const cx=(box.scrollLeft+box.clientWidth/2)/box.scrollWidth,cy=(box.scrollTop+box.clientHeight/2)/box.scrollHeight;
+  zoom=next;
+  render();
+  box.scrollLeft=cx*box.scrollWidth-box.clientWidth/2;
+  box.scrollTop=cy*box.scrollHeight-box.clientHeight/2;
+}
 const history=new Map();
 function remember(){
   const stack=history.get(project.id)||[];
@@ -46,18 +92,27 @@ function save(){
   catch{status("El almacenamiento del navegador está lleno. Descarga el JSON para guardar los cambios.");}
 }
 function renderProjects(){
-  $("projects").replaceChildren(...[...projects,{id:"raios",name:"Raios do Sol"}].map(item=>{
+  const items=[...projects,{id:"raios",name:"Raios do Sol"}];
+  const make=(item,detail)=>{
     const button=document.createElement("button");
     button.textContent=item.name;
+    if(detail){
+      const small=document.createElement("small");
+      small.textContent=item.id==="raios"?"Taqueado · 14 gajos":`${typeOf(item).name} · ${fmt(moldSheets(item))} hojas`;
+      button.append(small);
+    }
     button.setAttribute("aria-current",String(item.id===project.id));
-    button.onclick=()=>open(item);
+    button.onclick=()=>{$("projectsPopup").close();open(item);};
     return button;
-  }));
+  };
+  $("projects").replaceChildren(...items.map(item=>make(item,false)));
+  $("projectList").replaceChildren(...items.map(item=>make(item,true)));
 }
 function open(item){
   project=item;
   status("");
   view="grid";
+  zoom=zoom3d=1;
   renderProjects();
   $("title").textContent=item.name;
   $("type").textContent=item.id==="raios"?"Taqueado":`Corte recto · ${typeOf(item).name}`;
@@ -133,7 +188,7 @@ function tables(){
     const swatch=document.createElement("span");
     swatch.className="swatch";
     swatch.style.background=item.hex;
-    name.append(swatch,`${item.code} ${item.name}`);
+    name.append(swatch,item.name);
     row.append(name);
     for(const value of [item.pieces,item.total,item.cm2,item.pliegos]){
       const td=document.createElement("td");
@@ -144,9 +199,10 @@ function tables(){
   }));
 }
 function bounds(){
-  const scale=Math.min(580/project.faceW,532/project.faceH);
+  const margin=phone.matches?20:50;
+  const scale=Math.min((size.w-2*margin)/project.faceW,(size.h-(phone.matches?20:58))/project.faceH);
   const w=scale*project.faceW,h=scale*project.faceH;
-  return [(canvas.width-w)/2,(canvas.height-h)/2,w,h];
+  return [(size.w-w)/2,(size.h-h)/2,w,h];
 }
 function paint(poly,fill,stroke){
   ctx.beginPath();
@@ -158,24 +214,30 @@ function paint(poly,fill,stroke){
 }
 function render(){
   const original=view==="original";
-  const settings=view==="settings"||view==="guide";
-  $("settings").hidden=view!=="settings";
+  const guide=view==="guide";
   $("guide").hidden=view!=="guide";
   const editor=document.querySelector(".editor");
-  editor.hidden=settings;
+  editor.hidden=guide;
   editor.classList.toggle("preview-3d",view==="3d");
+  $("workshop").dataset.view=view;
   $("orbit").hidden=view!=="3d";
+  const solid=view==="3d";
+  $("zoom").hidden=!solid&&view!=="grid";
+  $("zoomOut").disabled=solid?zoom3d<=minZoom3d:zoom===zooms[0];
+  $("zoomIn").disabled=solid?zoom3d>=maxZoom3d:zoom===zooms.at(-1);
+  $("zoomLevel").textContent=`${Math.round((solid?zoom3d:zoom)*100)} %`;
   canvas.classList.toggle("orbit-canvas",view==="3d");
   $("reference").hidden=!original||!project.source;
-  canvas.hidden=original;
+  $("canvasBox").hidden=original;
   for(const button of document.querySelectorAll("[data-view]")){
     button.setAttribute("aria-pressed",String(button.dataset.view===view));
   }
   $("hint").textContent=original?(project.source?"Imagen usada para la conversión":"Importa una imagen para verla aquí."):
-    view==="3d"?"Arrastra para girar la maqueta. Las caras repiten el mismo patrón.":
+    view==="3d"?"Arrastra para girar. Pellizca o usa + y − para acercar.":
       "Selecciona un color y toca una casilla para corregirla.";
-  if(original||settings)return;
-  ctx.clearRect(0,0,canvas.width,canvas.height);
+  if(original||guide)return;
+  fitCanvas();
+  ctx.clearRect(0,0,size.w,size.h);
   if(view==="grid"){
     const [x,y,w,h]=bounds();
     for(const cell of layout)paint(cell.poly.map(([u,v])=>[x+u*w,y+v*h]),colors[project.pixels[cell.index]]?.hex||"#eeedf4","#aaa6b8");
@@ -199,13 +261,13 @@ function render(){
   const c=Math.cos(angle),s=Math.sin(angle),v=Math.cos(tilt),u=Math.sin(tilt);
   const radius=project.faceW/(2*Math.sin(Math.PI/project.faces));
   const extent=Math.hypot(radius,(folded.upper+folded.lower)/2);
-  const scale=Math.min(550/(2*radius),505/(2*extent));
+  const scale=zoom3d*Math.min((size.w-(phone.matches?40:130))/(2*radius),(size.h-(phone.matches?40:85))/(2*extent));
   const projection=mesh.map(poly=>{
     let depth=0;
     const points=poly.points.map(([x,y,z])=>{
       const a=x*c-y*s,b=x*s+y*c,h=z-(folded.upper+folded.lower)/2;
       depth+=(h*u+b*v)/poly.points.length;
-      return [340+a*scale,295-(h*v-b*u)*scale];
+      return [size.w/2+a*scale,size.h/2-(h*v-b*u)*scale];
     });
     return {...poly,points,depth};
   });
@@ -220,8 +282,8 @@ function render(){
 function assignPixel(event){
   const rect=canvas.getBoundingClientRect();
   const [x,y,w,h]=bounds();
-  const u=((event.clientX-rect.left)*canvas.width/rect.width-x)/w;
-  const v=((event.clientY-rect.top)*canvas.height/rect.height-y)/h;
+  const u=((event.clientX-rect.left)*size.w/rect.width-x)/w;
+  const v=((event.clientY-rect.top)*size.h/rect.height-y)/h;
   const col=Math.floor(u*project.cols),row=Math.floor(v*project.rows);
   const cell=layout.find(cell=>cell.col===col&&cell.row===row);
   if(!cell||!cell.poly.every(([a,b],i)=>{
@@ -236,43 +298,70 @@ function assignPixel(event){
   tables();
   render();
 }
+const fingers=new Map();
+const spread=()=>{const [a,b]=[...fingers.values()];return Math.hypot(a[0]-b[0],a[1]-b[1]);};
+let pinch;
 canvas.addEventListener("pointerdown",event=>{
-  if(view==="grid"){assignPixel(event);return;}
-  if(view==="3d"){
-    drag=[event.clientX,event.clientY];
-    canvas.setPointerCapture(event.pointerId);
-  }
+  if(view!=="3d")return;
+  fingers.set(event.pointerId,[event.clientX,event.clientY]);
+  canvas.setPointerCapture(event.pointerId);
+  drag=fingers.size===1?[event.clientX,event.clientY]:null;
+  pinch=fingers.size===2?{distance:spread(),zoom:zoom3d}:null;
 });
+canvas.addEventListener("wheel",event=>{
+  if(view!=="3d")return;
+  event.preventDefault();
+  setZoom3d(zoom3d*Math.exp(-event.deltaY*(event.deltaMode?.05:.0015)));
+},{passive:false});
+// Con "click" un arrastre desplaza la página y solo un toque pinta.
+canvas.addEventListener("click",event=>{if(view==="grid")assignPixel(event);});
 canvas.addEventListener("pointermove",event=>{
+  if(fingers.has(event.pointerId))fingers.set(event.pointerId,[event.clientX,event.clientY]);
+  if(pinch&&fingers.size===2){setZoom3d(pinch.zoom*spread()/Math.max(1,pinch.distance));return;}
   if(!drag)return;
   angle+=(event.clientX-drag[0])*.01;
   tilt=Math.max(-1.45,Math.min(1.45,tilt+(event.clientY-drag[1])*.01));
   drag=[event.clientX,event.clientY];
   render();
 });
-for(const type of ["pointerup","pointercancel","lostpointercapture"])canvas.addEventListener(type,()=>{drag=null;});
+for(const type of ["pointerup","pointercancel","lostpointercapture"])canvas.addEventListener(type,event=>{
+  fingers.delete(event.pointerId);
+  pinch=null;
+  // Al soltar un dedo del pellizco, el otro sigue girando desde donde está.
+  drag=fingers.size===1?[...fingers.values()][0]:null;
+});
 for(const button of document.querySelectorAll("[data-orbit]"))button.onclick=()=>{
   switch(button.dataset.orbit){
     case "left":angle-=Math.PI/8;break;
     case "right":angle+=Math.PI/8;break;
     case "below":tilt=-.95;break;
     case "above":tilt=.95;break;
-    default:angle=-.7;tilt=.23;
+    default:angle=-.7;tilt=.23;zoom3d=1;
   }
   render();
 };
-for(const button of document.querySelectorAll("[data-view]"))button.onclick=()=>{view=button.dataset.view;render();};
+for(const button of document.querySelectorAll("[data-view]"))button.onclick=()=>{
+  view=button.dataset.view;
+  render();
+  if(phone.matches)scrollTo(0,0);
+};
+$("zoomIn").onclick=()=>view==="3d"?setZoom3d(zoom3d*1.25):setZoom(zooms[zooms.indexOf(zoom)+1]);
+$("zoomOut").onclick=()=>view==="3d"?setZoom3d(zoom3d/1.25):setZoom(zooms[zooms.indexOf(zoom)-1]);
+phone.addEventListener("change",render);
+function showColor(){$("colorName").textContent=`· ${colors[color].name}`;}
 function paintPalette(){
-  $("palette").replaceChildren(...palette.map(item=>{
+  showColor();
+  $("palette").replaceChildren(...chromatic.map(item=>{
     const btn=document.createElement("button"),swatch=document.createElement("span");
     btn.title=item.name;
-    btn.setAttribute("aria-label",`${item.code} ${item.name}`);
+    btn.setAttribute("aria-label",item.name);
     btn.setAttribute("aria-pressed",String(item.code===color));
     swatch.className="swatch";
     swatch.style.background=item.hex;
-    btn.append(swatch,item.code);
+    btn.append(swatch);
     btn.onclick=()=>{
       color=item.code;
+      showColor();
       for(const button of $("palette").children)button.setAttribute("aria-pressed",String(button===btn));
     };
     return btn;
@@ -288,7 +377,7 @@ function loadImage(src){
 }
 async function convert({initial=false}={}){
   const item=project;
-  if(!item.source){status("Importa primero una imagen de una sola cara del globo.");return;}
+  if(!item.source){$("settingsPopup").close();status("Importa primero una imagen de una sola cara del globo.");return;}
   try{
     const image=await loadImage(item.source);
     if(project!==item)return;
@@ -324,7 +413,8 @@ async function convert({initial=false}={}){
     item.pixels=pixels;
     save();
     view="grid";
-    status(initial?"Referencia convertida. La cuadrícula usa un pliego vertical por casilla completa y 4 caras editables.":"Imagen convertida. Revisa la cuadrícula y corrige las casillas que lo necesiten.");
+    $("settingsPopup").close();
+    if(!initial||!phone.matches)status(initial?"Referencia convertida. La cuadrícula usa un pliego vertical por casilla completa y 4 caras editables.":"Imagen convertida. Revisa la cuadrícula y corrige las casillas que lo necesiten.");
     refresh();
   }catch(error){if(project===item)status(error.message);}
 }
@@ -364,6 +454,7 @@ $("apply").onclick=()=>{
   }
   save();
   refresh();
+  $("settingsPopup").close();
   status("Medidas actualizadas. Para volver a muestrear la referencia, pulsa Estandarizar imagen.");
 };
 $("fitSheets").onclick=()=>{
@@ -397,8 +488,13 @@ $("fill").onclick=()=>{
   refresh();
   status(`${fmt(empty.length)} casillas rellenadas con ${colors[color].name}.`);
 };
-$("png").onclick=()=>{
-  if(view!=="grid"&&view!=="3d"){view="grid";render();}
+let shot="grid",shotBlob;
+// Dibuja la vista pedida completa, sin acercamiento, y deja la pantalla como estaba.
+function snapshot(kind){
+  const before={view,zoom,zoom3d};
+  view=kind;
+  zoom=zoom3d=1;
+  render();
   const out=document.createElement("canvas");
   out.width=canvas.width;
   out.height=canvas.height;
@@ -406,8 +502,50 @@ $("png").onclick=()=>{
   g.fillStyle="white";
   g.fillRect(0,0,out.width,out.height);
   g.drawImage(canvas,0,0);
-  out.toBlob(blob=>download(blob,view==="3d"?"3d.png":"png","image/png"),"image/png");
+  ({view,zoom,zoom3d}=before);
+  render();
+  return out;
+}
+// El navegador solo deja copiar imágenes con un botón en páginas https.
+const canCopy=Boolean(window.isSecureContext&&navigator.clipboard?.write&&window.ClipboardItem);
+const manualCopy=()=>phone.matches?"Mantén el dedo sobre la imagen y elige Copiar imagen.":"Haz clic derecho sobre la imagen y elige Copiar imagen.";
+function showShot(kind){
+  shot=kind;
+  for(const button of document.querySelectorAll("[data-shot]"))button.setAttribute("aria-pressed",String(button.dataset.shot===kind));
+  const url=snapshot(kind).toDataURL("image/png");
+  $("preview").src=url;
+  shotBlob=new Blob([Uint8Array.from(atob(url.split(",")[1]),char=>char.charCodeAt(0))],{type:"image/png"});
+  $("copyHelp").textContent=canCopy?"":manualCopy();
+}
+$("copy").hidden=!canCopy;
+$("copy").onclick=async()=>{
+  try{
+    await navigator.clipboard.write([new ClipboardItem({"image/png":shotBlob})]);
+    $("copyHelp").textContent="Imagen copiada. Ya puedes pegarla.";
+  }catch{$("copyHelp").textContent=`No se pudo copiar con el botón. ${manualCopy()}`;}
 };
+for(const button of document.querySelectorAll("[data-shot]"))button.onclick=()=>showShot(button.dataset.shot);
+$("png").onclick=()=>download(shotBlob,shot==="3d"?"3d.png":"png","image/png");
+$("export").onclick=()=>{
+  const flat=!foldedDimensions(project);
+  document.querySelector('[data-shot="3d"]').disabled=flat;
+  $("obj").disabled=flat;
+  $("exportPopup").showModal();
+  showShot(view==="3d"&&!flat?"3d":"grid");
+};
+$("openSettings").onclick=()=>{
+  for(const field of fields)$(field).value=project[field];
+  $("settingsPopup").showModal();
+};
+$("openProjects").onclick=()=>{renderProjects();$("projectsPopup").showModal();};
+for(const popup of document.querySelectorAll(".popup")){
+  popup.querySelector("[data-close]").onclick=()=>popup.close();
+  popup.addEventListener("click",event=>{
+    if(event.target!==popup)return;
+    const box=popup.getBoundingClientRect();
+    if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)popup.close();
+  });
+}
 function download(data,extension,mime){
   const a=document.createElement("a"),url=URL.createObjectURL(new Blob([data],{type:mime}));
   a.download=`${project.name.replace(/[^\p{L}\p{N}]+/gu,"-")}.${extension}`;

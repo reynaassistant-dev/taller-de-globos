@@ -12,6 +12,15 @@ export const palette = [
   ["1616","Beige","#d8c5a1"],["1212","Dorado","#bd943e"],["1014","Plateado","#babdc4"]
 ].map(([code,name,hex,source])=>({code,name,hex,source}));
 export const colors = Object.fromEntries(palette.map(color=>[color.code,color]));
+// Orden para mostrar la paleta: neutros, arcoíris de rojo a rosado y tonos tierra.
+export const chromatic = [
+  "1018","1014","1110",
+  "1514","1718","1424","1524","1218","1216",
+  "1311","1312","1313","1317",
+  "1914","1915","1916","1917","1918",
+  "1598","1596","1594","1414","1416","1418","1714",
+  "1616","1212","1618"
+].map(code=>colors[code]);
 export const defaults = {sheetW:50,sheetH:70,faceW:1000,faceH:2100,cols:20,rows:30,faces:4,belly:100/3};
 const EPS=1e-9;
 function clip(poly,axis,bound,sign) {
