@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {types,preset,moldSheets,cells,area,tally,palette,chromatic,foldedDimensions,defaults,surfaces,flowerGeometry,reshapeFlower,cutSheets} from "../dist/model.mjs";
+import {types,preset,moldSheets,cells,area,tally,palette,chromatic,foldedDimensions,defaults,surfaces,flowerGeometry,reshapeFlower,cutSheets,reshape,recolor,topGeometry} from "../dist/model.mjs";
 
 test("la escala del cojín da 2·n² hojas", () => {
   for (const [size, sheets] of [[4, 32], [6, 72], [10, 200], [80, 12800]]) {
@@ -42,7 +42,7 @@ test("todos los tamaños se pueden armar en 3D", () => {
 
 test("un tamaño fuera de la escala se rechaza", () => {
   assert.throws(() => preset("cojin", 5));
-  assert.throws(() => preset("tricornio", 4));
+  assert.throws(() => preset("piao", 4));
 });
 
 test("cada tipo trae los datos de armado", () => {
@@ -133,5 +133,91 @@ test("el girasol se puede configurar sin romperse", () => {
   assert.equal(moldSheets({...p, ...reshapeFlower(p, {faces: 8}).values}), 8 * 2 * 5 + 8 * 4 * 3);
   for (const bad of [{faces: 4}, {cone: 5.5}, {tip: NaN}, {mouth: -1}, {mouth: 900}, {faces: 16, cone: 3}]) {
     assert.ok(reshapeFlower(p, bad).error, JSON.stringify(bad));
+  }
+});
+
+const size3d = points => points.reduce((sum, a, i) => {
+  if (i < 2) return sum;
+  const [o, b] = [points[0], points[i - 1]], u = b.map((v, k) => v - o[k]), w = a.map((v, k) => v - o[k]);
+  return sum + Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]) / 2;
+}, 0);
+
+test("caja, tricornio y trompo gastan las hojas de su escala", () => {
+  for (const [type, size, sheets] of [["caja", 4, 64], ["caja", 6, 144], ["caja", 8, 256], ["caja", 28, 3136],
+    ["tricornio", 1, 3], ["tricornio", 3, 27], ["tricornio", 31, 2883], ["trompo", 2, 32], ["trompo", 5, 200]]) {
+    assert.equal(moldSheets(preset(type, size)), sheets, `${type} ${size}`);
+  }
+  // Semicaja: 4 caras de 8 de ancho con 2 filas rectas, 4 × (8·2 + 8·8/2).
+  assert.equal(moldSheets(preset("semicaja", 8)), 192);
+});
+
+test("cada corte reparte toda la cara sin huecos ni piezas repetidas", () => {
+  for (const [type, kind] of Object.entries(types)) for (const cut of kind.cuts || []) {
+    const size = kind.sizes.find(n => n >= 6), p = {...preset(type, size), cut}, layout = cells(p);
+    const cm2 = layout.reduce((sum, cell) => sum + area(cell.poly), 0) * p.faceW * p.faceH * p.faces;
+    assert.ok(Math.abs(cm2 / 3500 - moldSheets(p)) < 1e-6, `${type} ${cut}`);
+    assert.equal(new Set(layout.map(cell => cell.index)).size, layout.length, `${type} ${cut}`);
+  }
+});
+
+test("todos los globos conservan en 3D las medidas del papel", () => {
+  for (const [type, kind] of Object.entries(types)) for (const cut of kind.cuts || []) {
+    const p = {...preset(type, kind.sizes.find(n => n >= 4)), cut};
+    const total = surfaces(p).reduce((sum, poly) => sum + size3d(poly.points), 0);
+    assert.ok(Math.abs(total / 3500 - moldSheets(p)) < 1e-6, `${type} ${cut}: ${total / 3500}`);
+  }
+});
+
+test("el globo cierra: cada orilla del 3D la comparten dos caras", () => {
+  for (const type of ["cojin", "puntilla", "caja", "semicaja", "tricornio", "trompo"]) {
+    const seams = new Map(), p = preset(type, types[type].sizes[1]);
+    for (const {points} of surfaces(p)) points.forEach((a, i) => {
+      const key = [a, points[(i + 1) % points.length]].map(q => q.map(v => (Math.round(v * 100) / 100 + 0).toFixed(1)).join()).sort().join("|");
+      seams.set(key, (seams.get(key) || 0) + 1);
+    });
+    assert.ok([...seams.values()].every(n => n === 2), type);
+  }
+});
+
+test("los globos son convexos, así que basta ocultar las caras de atrás", () => {
+  const shapes = ["cojin", "puntilla", "caja", "semicaja", "tricornio", "trompo"].map(type => preset(type, types[type].sizes[1]));
+  for (const cols of [2, 5, 9]) for (const center of [1, 6, 30]) shapes.push({...preset("trompo", 2), ...reshape(preset("trompo", 2), {cols, center}).values});
+  shapes.push(...shapes.flatMap(p => (types[p.type].cuts || []).slice(1).map(cut => ({...p, cut, pixels: []}))));
+  for (const p of shapes) {
+    const polys = surfaces(p), points = polys.flatMap(poly => poly.points);
+    for (const {out, points: [a]} of polys) {
+      const long = Math.hypot(...out);
+      assert.ok(points.every(q => q.reduce((sum, v, i) => sum + (v - a[i]) * out[i], 0) / long < 1e-6), `${p.type} ${p.cols} ${p.center}`);
+    }
+  }
+});
+
+test("dividir en triángulos da 4 piezas por pliego y no gasta más papel", () => {
+  const p = {...preset("caja", 4), cut: "triangulos"};
+  // Por cara: 12 pliegos enteros × 4 y 8 medios × 2.
+  assert.equal(cells(p).length, 12 * 4 + 8 * 2);
+  p.pixels = cells(p).map(() => "1018");
+  assert.equal(tally(p)[0].pliegos, 64);
+});
+
+test("al cambiar el corte o el tamaño se conserva el dibujo", () => {
+  const p = preset("caja", 8);
+  // Mitad de arriba negra y mitad de abajo blanca.
+  for (const cell of cells(p)) p.pixels[cell.index] = Math.max(...cell.poly.map(point => point[1])) < .5001 ? "1018" : "1110";
+  for (const next of [{...p, cut: "triangulos"}, {...p, ...reshape(p, {cols: 12}).values}, {...p, ...reshape(p, {center: 2}).values}]) {
+    const pixels = next.pixels === p.pixels ? recolor(p, next) : next.pixels;
+    for (const cell of cells(next)) {
+      const ys = cell.poly.map(point => point[1]);
+      if (Math.max(...ys) <= .5) assert.equal(pixels[cell.index], "1018");
+      if (Math.min(...ys) >= .5) assert.equal(pixels[cell.index], "1110");
+    }
+  }
+  for (const bad of [{cols: 5}, {cols: 30}, {center: 0}, {center: 1.5}]) assert.ok(reshape(p, bad).error);
+});
+
+test("el trompo cierra en todo el rango de medidas", () => {
+  for (const cols of types.trompo.sizes) for (const center of [1, 5, 20, 40]) {
+    const {values, error} = reshape(preset("trompo", 2), {cols, center});
+    assert.ok(error || topGeometry({...values, sheetW: 50, sheetH: 70}), `${cols} ${center}`);
   }
 });

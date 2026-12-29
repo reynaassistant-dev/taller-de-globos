@@ -1,4 +1,4 @@
-import {palette,chromatic,colors,defaults,cells,area,tally,surfaces,foldedDimensions,rgb,types,typeOf,moldSheets,preset,reach,isFlower,flowerGuides,flowerGeometry,flowerStrips,flowerDefaults,reshapeFlower} from "./model.mjs";
+import {palette,chromatic,colors,defaults,cells,area,tally,surfaces,foldedDimensions,rgb,types,typeOf,moldSheets,preset,reach,isFlower,flowerGuides,flowerGeometry,flowerStrips,flowerDefaults,reshapeFlower,cuts,cutOf,outline,inside,recolor,isShaped,reshape,centerLimits} from "./model.mjs";
 const $=id=>document.getElementById(id);
 const canvas=$("drawing"), ctx=canvas.getContext("2d");
 const storage="taller-globos-v1";
@@ -71,9 +71,13 @@ function setZoom(next){
   box.scrollLeft=cx*box.scrollWidth-box.clientWidth/2;
   box.scrollTop=cy*box.scrollHeight-box.clientHeight/2;
 }
-const flowerFields=["cone","tip","mouth"];
+const flowerFields=["cone","tip","mouth","cut","center","size"];
 const history=new Map();
+// Último diseño pintado a mano. Al probar cortes o tamaños se parte siempre de él, para no deformarlo.
+const drawn=new Map();
+const original=()=>drawn.get(project.id)||{...project,pixels:[...project.pixels]};
 function remember(){
+  drawn.delete(project.id);
   const stack=history.get(project.id)||[];
   stack.push({pixels:[...project.pixels],...Object.fromEntries(flowerFields.map(field=>[field,project[field]])),...Object.fromEntries(fields.map(field=>[field,project[field]]))});
   if(stack.length>50)stack.shift();
@@ -83,6 +87,7 @@ function remember(){
 function undo(){
   const stack=history.get(project.id);
   if(!stack?.length)return;
+  drawn.delete(project.id);
   Object.assign(project,stack.pop());
   for(const field of fields)$(field).value=project[field];
   save();
@@ -135,8 +140,10 @@ function setReference(){
 function refresh(){
   layout=cells(project);
   mesh=[];
-  $("workshop").dataset.type=project.type||"puntilla";
-  $("settingsPopup").dataset.type=project.type||"puntilla";
+  for(const id of ["workshop","settingsPopup"]){
+    $(id).dataset.type=project.type||"puntilla";
+    $(id).dataset.form=isFlower(project)?"flower":isShaped(project)?"shape":"grid";
+  }
   $("meta").textContent=`${project.faces} caras · ${fmt(moldSheets(project))} hojas · ${project.sheetW} × ${project.sheetH} cm por pliego`;
   tables();
   render();
@@ -152,6 +159,29 @@ function materials(){
     "Regla metálica, cúter o tijeras, y una superficie plana para pegar."
   ];
   $("materials").replaceChildren(...items.map(text=>{const li=document.createElement("li");li.textContent=text;return li;}));
+}
+// Tipo de corte y, en los globos de medida fija, cuántos pliegos lleva la cara.
+function cutSettings(){
+  if(isFlower(project))return;
+  const kind=typeOf(project),cut=cutOf(project);
+  $("cut").replaceChildren(...(kind.cuts||["recto"]).map(key=>new Option(cuts[key].name,key,false,key===cut)));
+  $("cut-note").textContent=cuts[cut].note+(["frances","invertido","escamas","escamas2"].includes(cut)?" El conteo de pliegos es aproximado: supone que los recortes se acomodan bien en cada pliego.":"");
+  const folded=foldedDimensions(project),metres=cm=>fmt(Math.round(cm)/100);
+  // Con caras impares el ancho es el lado del triángulo o lo más largo entre esquinas.
+  const wide=folded&&2*reach(project).radius*(project.faces%2?Math.cos(Math.PI/(2*project.faces)):1);
+  $("built").textContent=folded?`Armado mide unos ${metres(folded.upper+folded.lower)} m de alto y ${metres(wide)} m entre esquinas, sin cortar la boca ni descontar lo que se monta un papel sobre otro.`:"";
+  if(!isShaped(project))return;
+  $("shapeCols").value=project.cols;
+  $("shapeCols").step=kind.sizes[1]-kind.sizes[0];
+  $("shapeCols").min=kind.sizes[0];
+  $("shapeCols").max=kind.sizes.at(-1);
+  $("shapeCenterBox").hidden=!kind.center;
+  $("shapeColsName").textContent=project.type==="tricornio"?"Pliegos por borde":"Pliegos de ancho";
+  if(kind.center){
+    $("shapeCenterName").textContent=kind.sides;
+    $("shapeCenter").value=project.center;
+    [$("shapeCenter").min,$("shapeCenter").max]=centerLimits(project);
+  }
 }
 const flowerInputs={flowerFaces:"faces",flowerCone:"cone",flowerTip:"tip",mouth:"mouth"};
 // Girasol: un botón por pliego de cada tira, para no depender de tocar la franja exacta.
@@ -213,6 +243,7 @@ function setPixel(index){
 function tables(){
   materials();
   slots();
+  cutSettings();
   const items=tally(project,layout);
   const sum=totals(items);
   $("summary").textContent=`${plural(sum.total,"pieza coloreada","piezas coloreadas")} · ${plural(items.length,"color","colores")} · ${fmt(sum.pliegos)} pliegos mín.`;
@@ -231,20 +262,25 @@ function tables(){
   const ridge=project.faceH*project.belly/100;
   const topSide=Math.hypot(project.faceW/2,ridge);
   const bottomSide=Math.hypot(project.faceW/2,project.faceH-ridge);
-  if(!isFlower(project))$("diagonal").textContent=`Ancho máximo a ${fmt(ridge)} cm desde la punta superior (${fmt(project.belly)} %). Bordes inclinados de ${fmt(topSide)} cm arriba y ${fmt(bottomSide)} cm abajo.`;
+  if(!isFlower(project)&&!isShaped(project))$("diagonal").textContent=`Ancho máximo a ${fmt(ridge)} cm desde la punta superior (${fmt(project.belly)} %). Bordes inclinados de ${fmt(topSide)} cm arriba y ${fmt(bottomSide)} cm abajo.`;
   const sizes=new Map();
-  const fullCell=1/(project.rows*project.cols);
+  if(isShaped(project)){
+    const slants=project.type==="tricornio"?[project.cols*project.sheetW,project.cols*project.sheetH]:[Math.hypot(project.cols*project.sheetW,project.cols*project.sheetH)/(project.type==="trompo"?1:2)];
+    $("diagonal").textContent=`La cara mide ${fmt(Math.round(project.faceW*10)/10)} cm de ancho y ${fmt(Math.round(project.faceH*10)/10)} cm de alto. `+
+      (slants.length>1?`Bordes de ${fmt(slants[0])} cm arriba y ${fmt(slants[1])} cm abajo, en escuadra.`:`Bordes inclinados de ${fmt(Math.round(slants[0]*10)/10)} cm y rectos de ${fmt(project.center*project.sheetH)} cm.`);
+  }
+  const fullCell=isShaped(project)?project.sheetW*project.sheetH/(project.faceW*project.faceH):1/(project.rows*project.cols);
   for(const cell of layout){
     const share=area(cell.poly)/fullCell;
-    const key=[1,.75,.5,.25].find(value=>Math.abs(share-value)<1e-7)??"otros";
+    const key=[1,.75,.5,.25].find(value=>Math.abs(share-value)<1e-6)??"otros";
     sizes.set(key,(sizes.get(key)||0)+1);
   }
-  const cuts=layout.length-(sizes.get(1)||0);
-  const usesFullSheets=Math.abs(project.faceW/project.cols-project.sheetW)<1e-7&&Math.abs(project.faceH/project.rows-project.sheetH)<1e-7;
+  const trimmed=layout.length-(sizes.get(1)||0);
+  const usesFullSheets=isShaped(project)||Math.abs(project.faceW/project.cols-project.sheetW)<1e-7&&Math.abs(project.faceH/project.rows-project.sheetH)<1e-7;
   const cutsBySize=[[1,"enteros"],[.75,"de ¾"],[.5,"de ½"],[.25,"de ¼"],["otros","de otras formas"]]
     .filter(([key])=>sizes.has(key)).map(([key,label])=>`${fmt(sizes.get(key))} ${label}`).join(" · ");
-  $("cut-breakdown").textContent=`Casilla completa de ${fmt(project.faceW/project.cols)} × ${fmt(project.faceH/project.rows)} cm. ${usesFullSheets?"Piezas de pliego por cara":"Piezas de casilla por cara"}: ${cutsBySize}.`;
-  $("border-cuts").textContent=`${fmt(cuts)} recortes diagonales por cara · ${fmt(cuts*project.faces)} en todo el globo.`;
+  $("cut-breakdown").textContent=`Casilla completa de ${fmt(isShaped(project)?project.sheetW:project.faceW/project.cols)} × ${fmt(isShaped(project)?project.sheetH:project.faceH/project.rows)} cm. ${usesFullSheets?"Piezas de pliego por cara":"Piezas de casilla por cara"}: ${cutsBySize}.`;
+  $("border-cuts").textContent=`${fmt(trimmed)} ${cutOf(project)==="recto"?"recortes diagonales":"piezas recortadas"} por cara · ${fmt(trimmed*project.faces)} en todo el globo.`;
   $("counts").replaceChildren(...items.map(item=>{
     const row=document.createElement("tr");
     const name=document.createElement("td");
@@ -351,10 +387,7 @@ function render(){
       return;
     }
     ctx.beginPath();
-    ctx.moveTo(x+w/2,y);
-    ctx.lineTo(x+w,y+h*project.belly/100);
-    ctx.lineTo(x+w/2,y+h);
-    ctx.lineTo(x,y+h*project.belly/100);
+    outline(project).forEach(([u,v],i)=>i?ctx.lineTo(x+u*w,y+v*h):ctx.moveTo(x+u*w,y+v*h));
     ctx.closePath();
     ctx.strokeStyle="#60546b";
     ctx.lineWidth=1.5;
@@ -370,8 +403,8 @@ function render(){
   const c=Math.cos(angle),s=Math.sin(angle),v=Math.cos(tilt),u=Math.sin(tilt);
   const {radius,extent}=reach(project);
   const scale=zoom3d*Math.min((size.w-(phone.matches?40:130))/(2*radius),(size.h-(phone.matches?40:85))/(2*extent));
-  // El girasol tiene entrantes: se descartan las caras que miran hacia atrás.
-  const front=({normal:n})=>!n||n[2]*u+(n[0]*s+n[1]*c)*v>0;
+  // Se descartan las caras que miran hacia atrás.
+  const front=({normal,out:n=normal})=>n[2]*u+(n[0]*s+n[1]*c)*v>0;
   const projection=mesh.filter(front).map(poly=>{
     let depth=0;
     const points=poly.points.map(([x,y,z])=>{
@@ -397,21 +430,9 @@ function assignPixel(event){
   const [x,y,w,h]=bounds();
   const u=((event.clientX-rect.left)*size.w/rect.width-x)/w;
   const v=((event.clientY-rect.top)*size.h/rect.height-y)/h;
-  if(isFlower(project)){
-    const hit=layout.find(({poly})=>{
-      const signs=poly.map(([a,b],i)=>{const [c,d]=poly[(i+1)%poly.length];return (c-a)*(v-b)-(d-b)*(u-a);});
-      return signs.every(n=>n>=0)||signs.every(n=>n<=0);
-    });
-    if(hit)setPixel(hit.index);
-    return;
-  }
-  const col=Math.floor(u*project.cols),row=Math.floor(v*project.rows);
-  const cell=layout.find(cell=>cell.col===col&&cell.row===row);
-  if(!cell||!cell.poly.every(([a,b],i)=>{
-    const [c,d]=cell.poly[(i+1)%cell.poly.length];
-    return (c-a)*(v-b)-(d-b)*(u-a)>=-1e-8;
-  }))return;
-  setPixel(cell.index);
+  // De atrás hacia adelante: en el girasol la cara ampliada se dibuja al final.
+  const hit=layout.findLast(({poly})=>inside([u,v],poly));
+  if(hit)setPixel(hit.index);
 }
 const fingers=new Map();
 const spread=()=>{const [a,b]=[...fingers.values()];return Math.hypot(a[0]-b[0],a[1]-b[1]);};
@@ -558,15 +579,10 @@ $("file").onchange=async()=>{
 $("apply").onclick=()=>{
   for(const field of fields)if(!$(field).reportValidity())return;
   remember();
-  const old={cols:project.cols,rows:project.rows,pixels:project.pixels};
+  const old={...project};
   for(const field of fields)project[field]=Number($(field).value);
-  if(old.cols!==project.cols||old.rows!==project.rows){
-    project.pixels=[];
-    for(const cell of cells(project)){
-      const r=Math.floor((cell.row+.5)*old.rows/project.rows);
-      const c=Math.floor((cell.col+.5)*old.cols/project.cols);
-      project.pixels[cell.index]=old.pixels[r*old.cols+c];
-    }
+  if(old.cols!==project.cols||old.rows!==project.rows||cutOf(project)!=="recto"){
+    project.pixels=recolor(old,project);
   }
   save();
   refresh();
@@ -587,6 +603,26 @@ for(const [id,key] of Object.entries(flowerInputs))$(id).onchange=()=>{
   if(Object.entries(values).every(([field,next])=>field==="pixels"?next.join()===project.pixels.join():next===project[field]))return;
   remember();
   Object.assign(project,values);
+  save();
+  refresh();
+};
+$("cut").onchange=()=>{
+  const source=original(),next={...project,cut:$("cut").value};
+  remember();
+  Object.assign(project,{cut:next.cut,pixels:recolor(source,next)});
+  drawn.set(project.id,source);
+  save();
+  refresh();
+};
+for(const [id,key] of [["shapeCols","cols"],["shapeCenter","center"]])$(id).onchange=()=>{
+  const value=$(id).value.trim(),{values,error}=reshape(project,{[key]:value===""?NaN:Number(value)});
+  $("shape-error").textContent=error||"";
+  if(error){$(id).value=project[key];return;}
+  if(values[key]===project[key])return;
+  const source=original();
+  remember();
+  Object.assign(project,values,{pixels:recolor(source,{...project,...values})});
+  drawn.set(project.id,source);
   save();
   refresh();
 };
@@ -661,7 +697,7 @@ $("export").onclick=()=>{
 };
 $("openSettings").onclick=()=>{
   for(const field of fields)$(field).value=project[field];
-  $("flower-error").textContent="";
+  $("flower-error").textContent=$("shape-error").textContent="";
   $("settingsPopup").showModal();
 };
 $("openProjects").onclick=()=>{renderProjects();$("projectsPopup").showModal();};
@@ -687,7 +723,7 @@ $("csv").onclick=()=>{
   rows.push(["","Total",sum.pieces,sum.total,sum.cm2.toFixed(2).replace(".",","),sum.pliegos].join(";"));
   download("\uFEFFCódigo;Color;Piezas por cara;Piezas totales;Área total (cm²);Pliegos mínimos\n"+rows.join("\n"),"csv","text/csv");
 };
-$("json").onclick=()=>download(JSON.stringify({version:1,geometry:isFlower(project)?"girasol":"puntilla",...project},null,2),"json","application/json");
+$("json").onclick=()=>download(JSON.stringify({version:1,geometry:project.type||"puntilla",...project},null,2),"json","application/json");
 $("obj").onclick=()=>{
   if(!foldedDimensions(project)){status("Ajusta las dimensiones de la cara para exportar el 3D.");return;}
   const vertices=[],faces=[];
@@ -702,12 +738,15 @@ $("obj").onclick=()=>{
     `element face ${faces.length}`,"property list uchar int vertex_indices","end_header"];
   download([...header,...vertices,...faces].join("\n")+"\n","ply","application/octet-stream");
 };
-const sizeLabel=size=>`${size} × ${size}`;
+const sizeLabel=(type,size)=>{
+  const {center}=types[type];
+  return type==="tricornio"?plural(size,"pliego por borde","pliegos por borde"):center?`${size} de ancho, ${center(size)} ${type==="trompo"?"de borde":"al centro"}`:`${size} × ${size}`;
+};
 function fillSizes(){
   const type=$("newType").value,kind=types[type];
   const pick=kind.sizes.includes(10)?10:kind.sizes[0];
   $("newSize").replaceChildren(...kind.sizes.map(size=>{
-    const option=new Option(`${type==="girasol"?"10 puntas":sizeLabel(size)} · ${fmt(moldSheets(preset(type,size)))} hojas`,size);
+    const option=new Option(`${type==="girasol"?"10 puntas":sizeLabel(type,size)} · ${fmt(moldSheets(preset(type,size)))} hojas`,size);
     option.selected=size===pick;
     return option;
   }));
@@ -715,7 +754,7 @@ function fillSizes(){
 }
 function showSheets(){
   const p=preset($("newType").value,Number($("newSize").value));
-  $("newSheets").textContent=isFlower(p)?`${p.faces} caras, cada una con su punta · conos de ${p.cone} pliegos y puntas de ${p.tip}, parados de 50 × 70 cm · ${fmt(moldSheets(p))} pliegos en total. Las caras, los pliegos y la boca se cambian en Medidas.`:`${p.faces} caras · cuadrícula de ${p.cols} × ${p.rows} hojas por cara · ${fmt(moldSheets(p))} hojas de ${p.sheetW} × ${p.sheetH} cm en total.`;
+  $("newSheets").textContent=isFlower(p)?`${p.faces} caras, cada una con su punta · conos de ${p.cone} pliegos y puntas de ${p.tip}, parados de 50 × 70 cm · ${fmt(moldSheets(p))} pliegos en total. Las caras, los pliegos y la boca se cambian en Medidas.`:isShaped(p)?`${p.faces} caras · ${fmt(moldSheets(p))} hojas de ${p.sheetW} × ${p.sheetH} cm en total. El ancho${p.center?`, ${p.type==="trompo"?"el borde recto":"el centro"}`:""} y el tipo de corte se cambian en Medidas.`:`${p.faces} caras · cuadrícula de ${p.cols} × ${p.rows} hojas por cara · ${fmt(moldSheets(p))} hojas de ${p.sheetW} × ${p.sheetH} cm en total.`;
 }
 $("newType").replaceChildren(...Object.entries(types).map(([key,kind])=>new Option(kind.name,key)));
 $("newType").onchange=fillSizes;
@@ -735,7 +774,7 @@ $("createForm").onsubmit=event=>{
   event.target.reset();
   fillSizes();
   open(item);
-  status(isFlower(item)?"Elige un color y toca los pliegos del cono y de la punta.":"Importa una imagen recortada al contorno de una sola cara.");
+  status(isFlower(item)?"Elige un color y toca los pliegos del cono y de la punta.":isShaped(item)?"Elige un color y toca las piezas. En Medidas puedes cambiar el corte.":"Importa una imagen recortada al contorno de una sola cara.");
 };
 $("import").title="Usa una imagen recortada al contorno de una sola cara";
 paintPalette();

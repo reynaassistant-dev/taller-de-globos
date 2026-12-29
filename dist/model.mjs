@@ -23,39 +23,113 @@ export const chromatic = [
 ].map(code=>colors[code]);
 export const defaults = {sheetW:50,sheetH:70,faceW:1000,faceH:2100,cols:20,rows:30,faces:4,belly:100/3};
 const EPS=1e-9;
-function clip(poly,axis,bound,sign) {
+// Parte del polígono donde la función lineal f no es negativa.
+function keep(poly,f){
   const result=[];
-  for(let i=0;i<poly.length;i++){
-    const a=poly[i],b=poly[(i+1)%poly.length];
-    const inside=(a[axis]-bound)*sign>=-EPS;
-    if(inside) result.push(a);
-    if(((b[axis]-bound)*sign>=-EPS)!==inside){
-      const t=(bound-a[axis])/(b[axis]-a[axis]);
-      result.push(a.map((v,j)=>j===axis?bound:v+t*(b[j]-v)));
-    }
-  }
-  return result.filter((point,index)=>point.some((v,j)=>Math.abs(v-result[(index+result.length-1)%result.length][j])>EPS));
+  poly.forEach((a,i)=>{
+    const b=poly[(i+1)%poly.length],fa=f(a),fb=f(b);
+    if(fa>=-EPS)result.push(a);
+    if((fa>=-EPS)!==(fb>=-EPS))result.push(a.map((v,j)=>v+(b[j]-v)*fa/(fa-fb)));
+  });
+  return result.filter((point,i)=>point.some((v,j)=>Math.abs(v-result[(i+result.length-1)%result.length][j])>EPS));
 }
+// Corta por todas las líneas f = múltiplo de step.
+const slice=(polys,f,step=1)=>polys.flatMap(poly=>{
+  const values=poly.map(f),from=Math.floor(Math.min(...values)/step+EPS),to=Math.ceil(Math.max(...values)/step-EPS);
+  if(to-from<2)return [poly];
+  return Array.from({length:to-from},(_,i)=>keep(keep(poly,p=>f(p)-(from+i)*step),p=>(from+i+1)*step-f(p))).filter(part=>part.length>2&&area(part)>EPS);
+});
 export function area(poly){
   return Math.abs(poly.reduce((sum,[x,y],i)=>{
     const [u,v]=poly[(i+1)%poly.length];
     return sum+x*v-u*y;
   },0))/2;
 }
+// Formas de repartir el papel dentro de la cara. En todas, cada pieza lleva un color.
+export const cuts={
+  recto:{name:"Normal",note:"Un color por pliego."},
+  triangulos:{name:"Dividir en triángulos",note:"Cada pliego se parte por sus dos diagonales y da 4 triángulos."},
+  frances:{name:"Corte francés",note:"Los pliegos se corren media hoja, así uno queda centrado en la punta y en el medio de la cara."},
+  invertido:{name:"Corte invertido",note:"Las uniones siguen el borde inclinado del globo y se cruzan casi en escuadra."},
+  escamas:{name:"Escamas",note:"Franjas inclinadas de medio pliego que bajan desde el centro."},
+  escamas2:{name:"Escamas dobles",note:"Como las escamas, con el doble de líneas."}
+};
+export const cutOf=project=>cuts[project.cut]?project.cut:"recto";
+// Contorno de la cara, de 0 a 1 en ancho y alto.
+export function outline(project){
+  const {cols,rows}=project,y=cols/rows;
+  if(isBox(project))return [[.5,0],[1,y/2],[1,1-y/2],[.5,1],[0,1-y/2],[0,y/2]];
+  if(project.type==="trompo")return [[0,0],[1,y],[1,1],[0,1-y]];
+  return [[.5,0],[1,project.belly/100],[.5,1],[0,project.belly/100]];
+}
 export function cells(project){
   if(isFlower(project))return flowerCells(project);
-  const outline=[[.5,0],[1,project.belly/100],[.5,1],[0,project.belly/100]];
+  if(project.type==="tricornio")return tricornCells(project);
+  const {cols,rows}=project,cut=cutOf(project),shape=outline(project).map(([x,y])=>[x*cols,y*rows]);
+  const axis=cols/2,middle=Math.round(isBox(project)?rows/2:rows*project.belly/100);
+  // En el corte francés las casillas quedan centradas en el eje y en el ancho máximo.
+  const edges=(count,center)=>{
+    const start=cut==="frances"?((center+.5)%1)-1:0;
+    return Array.from({length:Math.ceil(count-start)},(_,i)=>start+i);
+  };
+  const across=([x])=>Math.abs(x-axis),away=([,y])=>Math.abs(y-middle);
   const result=[];
-  for(let row=0;row<project.rows;row++){
-    for(let col=0;col<project.cols;col++){
-      let poly=clip(outline,0,col/project.cols,1);
-      poly=clip(poly,0,(col+1)/project.cols,-1);
-      poly=clip(poly,1,row/project.rows,1);
-      poly=clip(poly,1,(row+1)/project.rows,-1);
-      if(area(poly)>EPS) result.push({row,col,poly,index:row*project.cols+col});
+  for(const top of edges(rows,middle))for(const left of edges(cols,axis)){
+    let poly=keep(keep(shape,p=>p[0]-left),p=>left+1-p[0]);
+    poly=keep(keep(poly,p=>p[1]-top),p=>top+1-p[1]);
+    if(poly.length<3||area(poly)<=EPS)continue;
+    let parts=[poly];
+    if(cut==="triangulos")parts=slice(slice(parts,([x,y])=>x-y),([x,y])=>x+y);
+    if(["invertido","escamas","escamas2"].includes(cut)){
+      // Las líneas van en espejo a los lados del eje y del ancho máximo.
+      parts=parts.flatMap(part=>[p=>p[0]-axis,p=>axis-p[0]].flatMap(side=>[p=>p[1]-middle,p=>middle-p[1]].map(half=>keep(keep(part,side),half)))).filter(part=>part.length>2&&area(part)>EPS);
+      parts=slice(parts,p=>across(p)+away(p),cut==="escamas2"?.5:1);
+      parts=cut==="invertido"?slice(parts,p=>away(p)-across(p)/2):slice(parts,p=>away(p)+across(p)/2,.5);
     }
+    for(const part of parts)result.push({poly:part.map(([x,y])=>[x/cols,y/rows]),index:cut==="recto"?top*cols+left:result.length});
   }
   return result;
+}
+// Tricornio: cada mitad de la cara es un triángulo con la escuadra en la esquina del lado.
+// Los pliegos siguen esos dos bordes y se cortan de esquina a esquina en el centro.
+function tricornCells(project){
+  const n=project.cols,side=project.belly/100,result=[];
+  const place=([a,b])=>[.5*(a+b)/n,side*(1-a/n)+(1-side)*b/n];
+  for(const mirror of [false,true])for(let i=0;i<n;i++)for(let j=0;j<n-i;j++){
+    let parts=[i+j===n-1?[[i,j],[i+1,j],[i,j+1]]:[[i,j],[i+1,j],[i+1,j+1],[i,j+1]]];
+    if(cutOf(project)==="triangulos")parts=slice(slice(parts,([a,b])=>a-b),([a,b])=>a+b);
+    for(const part of parts)result.push({poly:part.map(place).map(([x,y])=>[mirror?1-x:x,y]),index:result.length});
+  }
+  return result;
+}
+export const inside=([x,y],poly)=>poly.reduce((hit,[a,b],i)=>{
+  const [c,d]=poly[(i+1)%poly.length];
+  return (b>y)!==(d>y)&&x<(c-a)*(y-b)/(d-b)+a?!hit:hit;
+},false);
+const centroid=poly=>poly.reduce(([a,b],[x,y])=>[a+x/poly.length,b+y/poly.length],[0,0]);
+// Lleva los colores de un diseño a otra cuadrícula: cada pieza toma el color que había en su lugar.
+export function recolor(from,to){
+  const N=48,at=v=>Math.max(0,Math.min(N-1,Math.floor(v*N))),grid=new Map(),pixels=[];
+  for(const cell of cells(from)){
+    const xs=cell.poly.map(p=>p[0]),ys=cell.poly.map(p=>p[1]);
+    for(let i=at(Math.min(...xs));i<=at(Math.max(...xs));i++)for(let j=at(Math.min(...ys));j<=at(Math.max(...ys));j++){
+      const key=i*N+j;
+      if(!grid.has(key))grid.set(key,[]);
+      grid.get(key).push(cell);
+    }
+  }
+  for(const cell of cells(to)){
+    const [x,y]=centroid(cell.poly);
+    // El corrimiento evita caer justo sobre una línea. Si el lugar queda por fuera del contorno
+    // anterior, busca hacia el centro de la cara.
+    let hit;
+    for(let pull=1;!hit&&pull>.3;pull-=.05){
+      const u=.5+(x-.5)*pull+1.3e-6,v=.5+(y-.5)*pull+1.7e-6;
+      hit=grid.get(at(u)*N+at(v))?.find(({poly})=>inside([u,v],poly));
+    }
+    pixels[cell.index]=hit&&from.pixels[hit.index]||null;
+  }
+  return pixels;
 }
 // Pliegos que hay que cortar para sacar todos los recortes de un color. Cada recorte aprovecha
 // el sobrante de otro pliego del mismo color si cabe: dos de ½ salen de un pliego y el ¼ que
@@ -103,40 +177,93 @@ export function tally(project,layout=cells(project)){
   for(const item of result.values()) {item.pliegos=cutSheets(item.cuts);delete item.cuts;}
   return [...result.values()].sort((a,b)=>b.total-a.total);
 }
+// Ancho de la cara a cada altura, de 0 a 1. Entre dos puntos el borde es recto.
+function profile(project){
+  if(isBox(project)){const y=project.cols/project.rows/2;return [[0,0],[y,1],[1-y,1],[1,0]];}
+  return [[0,0],[project.belly/100,1],[1,0]];
+}
+// Lo que sube cada tramo al armar: menos que el papel, porque va inclinado.
+function rises(project){
+  const apothem=project.faceW/(2*Math.tan(Math.PI/project.faces)),line=profile(project);
+  return line.slice(1).map(([y,w],i)=>{
+    const long=(y-line[i][0])*project.faceH,lean=(w-line[i][1])*apothem;
+    return long>Math.abs(lean)?Math.sqrt(long**2-lean**2):NaN;
+  });
+}
 export function foldedDimensions(project){
   if(isFlower(project)){const shape=flowerGeometry(project);return shape&&{upper:shape.height/2,lower:shape.height/2};}
-  const belt=project.belly/100;
-  const apothem=project.faceW/(2*Math.tan(Math.PI/project.faces));
-  const top=project.faceH*belt,bottom=project.faceH*(1-belt);
-  if(Math.min(top,bottom)<=apothem)return null;
-  return {upper:Math.sqrt(top**2-apothem**2),lower:Math.sqrt(bottom**2-apothem**2)};
+  if(project.type==="trompo"){const shape=topGeometry(project);return shape&&{upper:shape.half,lower:shape.half};}
+  const steps=rises(project);
+  if(steps.some(Number.isNaN))return null;
+  return {upper:steps[0],lower:steps.slice(1).reduce((a,b)=>a+b,0)};
+}
+// Trompo: cada cara es un paralelogramo que se dobla por la diagonal que une sus esquinas de los
+// lados. Las 4 caras van en espejo y forman una pirámide arriba y otra abajo. Se resuelve con las
+// tres distancias que el papel no deja cambiar: borde inclinado, borde recto y doblez.
+export function topGeometry({cols,rows,sheetW,sheetH}){
+  const slant=Math.hypot(cols*sheetW,cols*sheetH),straight=(rows-cols)*sheetH,fold=Math.hypot(cols*sheetW,(rows-2*cols)*sheetH);
+  const product=(straight**2-slant**2)/4,k=(slant**2+straight**2-fold**2)/2;
+  const half=Math.sqrt((k+Math.sqrt(k**2+4*product**2))/2),shift=product/half,square=slant**2-(half-shift)**2;
+  return square>0?{half,shift,radius:Math.sqrt(square)}:null;
 }
 // Medida desde el centro hasta lo más lejano, para que el 3D quepa en la pantalla.
 export function reach(project){
   if(isFlower(project)){const shape=flowerGeometry(project);return {radius:shape.reach,extent:shape.height/2};}
+  if(project.type==="trompo"){const {radius,half}=topGeometry(project);return {radius,extent:Math.hypot(radius,half)};}
   const radius=project.faceW/(2*Math.sin(Math.PI/project.faces)),folded=foldedDimensions(project);
   return {radius,extent:Math.hypot(radius,(folded.upper+folded.lower)/2)};
 }
+// Dirección hacia afuera de una pieza, vista desde el centro del globo.
+function outward(points,center){
+  const [a]=points,n=[0,0,0];
+  // Suma todos los lados, por si los primeros puntos quedan en línea recta.
+  points.forEach((p,k)=>{
+    const u=p.map((v,i)=>v-a[i]),w=points[(k+1)%points.length].map((v,i)=>v-a[i]);
+    n[0]+=u[1]*w[2]-u[2]*w[1];n[1]+=u[2]*w[0]-u[0]*w[2];n[2]+=u[0]*w[1]-u[1]*w[0];
+  });
+  return n.reduce((sum,v,i)=>sum+v*(a[i]-center[i]),0)<0?n.map(v=>-v):n;
+}
 export function surfaces(project,layout=cells(project)){
   if(isFlower(project))return flowerSurfaces(project);
-  const result=[];
-  const belt=project.belly/100;
   const folded=foldedDimensions(project);
-  if(!folded)return result;
+  if(!folded)return [];
+  const center=[0,0,(folded.upper+folded.lower)/2];
+  return (project.type==="trompo"?topSurfaces:bandSurfaces)(project,layout).map(poly=>({...poly,out:outward(poly.points,center)}));
+}
+function bandSurfaces(project,layout){
+  const result=[],line=profile(project),steps=rises(project);
   const radius=project.faceW/(2*Math.sin(Math.PI/project.faces));
+  let level=steps.reduce((a,b)=>a+b,0);
+  const bands=steps.map((rise,i)=>{
+    const [[from,w],[to,next]]=[line[i],line[i+1]],start=level;
+    level-=rise;
+    const pieces=layout.map(cell=>({cell,poly:keep(keep(cell.poly,p=>p[1]-from),p=>to-p[1])})).filter(({poly})=>poly.length>2&&area(poly)>EPS);
+    return {pieces,at:y=>{const t=(y-from)/(to-from);return [w+(next-w)*t,start-rise*t];}};
+  });
   for(let face=0;face<project.faces;face++){
     const a=2*Math.PI*face/project.faces,b=2*Math.PI*(face+1)/project.faces;
-    for(const cell of layout){
-      for(const poly of [clip(cell.poly,1,belt,-1),clip(cell.poly,1,belt,1)]){
-        if(area(poly)<=EPS) continue;
-        const points=poly.map(([x,y])=>{
-          const t=y<=belt?y/belt:(1-y)/(1-belt);
-          const across=Math.max(0,Math.min(t,x-.5+t/2));
-          return [radius*((t-across)*Math.cos(a)+across*Math.cos(b)),
-            radius*((t-across)*Math.sin(a)+across*Math.sin(b)),folded.lower+(y<=belt?(1-t)*folded.upper:-(1-t)*folded.lower)];
-        });
-        result.push({points,face,code:project.pixels[cell.index]});
-      }
+    for(const {pieces,at} of bands)for(const {cell,poly} of pieces){
+      const points=poly.map(([x,y])=>{
+        const [t,z]=at(y),across=Math.max(0,Math.min(t,x-.5+t/2));
+        return [radius*((t-across)*Math.cos(a)+across*Math.cos(b)),radius*((t-across)*Math.sin(a)+across*Math.sin(b)),z];
+      });
+      result.push({points,face,code:project.pixels[cell.index]});
+    }
+  }
+  return result;
+}
+function topSurfaces(project,layout){
+  const {half,shift,radius}=topGeometry(project),y=project.cols/project.rows,result=[];
+  const top=[0,0,2*half],bottom=[0,0,0],corner=(turn,z)=>[radius*Math.cos(turn*Math.PI/2),radius*Math.sin(turn*Math.PI/2),half+z];
+  // La diagonal del doblez va de (0, 1−y) a (1, y).
+  const fold=([x,v])=>x*y+(1-x)*(1-y)-v;
+  const map=(origin,a,b,s,t)=>origin.map((v,i)=>v+(a[i]-v)*s+(b[i]-v)*t);
+  const pieces=layout.flatMap(cell=>[fold,p=>-fold(p)].map((side,low)=>({cell,low,poly:keep(cell.poly,side)}))).filter(({poly})=>poly.length>2&&area(poly)>EPS);
+  for(let face=0;face<4;face++){
+    const [high,low]=face%2?[face+1,face]:[face,face+1],q=corner(high,shift),s=corner(low,-shift);
+    for(const piece of pieces){
+      const points=piece.poly.map(([x,v])=>piece.low?map(bottom,s,q,1-x,(1-v-(1-x)*y)/(1-y)):map(top,q,s,x,(v-x*y)/(1-y)));
+      result.push({points,face,code:project.pixels[piece.cell.index]});
     }
   }
   return result;
@@ -149,16 +276,50 @@ const range=(from,to,step=1)=>Array.from({length:Math.floor((to-from)/step)+1},(
 // Escala de tamaños de los globeros: el tamaño se nombra por el lado de la cuadrícula
 // y el total de hojas sale de que cada cara ocupa la mitad de su rectángulo.
 export const types={
-  puntilla:{name:"Puntilla",faces:4,belly:100/3,sizes:range(2,30),grid:k=>({cols:2*k,rows:3*k}),
+  puntilla:{name:"Puntilla",cuts:["recto","triangulos","invertido"],faces:4,belly:100/3,sizes:range(2,30),grid:k=>({cols:2*k,rows:3*k}),
     ring:"cuadrado o redondo",buchas:"2 rollos de unos 10 cm de largo y 3,5 cm de diámetro",ballast:"opcional"},
-  cojin:{name:"Cojín",faces:4,belly:50,sizes:range(4,80,2),grid:n=>({cols:n,rows:n}),
+  cojin:{name:"Cojín",cuts:Object.keys(cuts),faces:4,belly:50,sizes:range(4,80,2),grid:n=>({cols:n,rows:n}),
     ring:"cuadrado",buchas:"2 rollos de unos 8 cm de largo y 3 cm de diámetro",ballast:"necesario"},
+  // "center" son las filas de pliegos del tramo recto; "sides" dice cómo se llaman esas filas.
+  caja:{name:"Caja",cuts:["recto","triangulos","invertido"],faces:4,sizes:range(4,28,2),center:n=>n/2,sides:"Filas rectas del centro",
+    ring:"cuadrado",buchas:"por definir según la boca",ballast:"por definir al probarlo"},
+  semicaja:{name:"Semicaja",cuts:["recto","triangulos","invertido"],faces:4,sizes:range(4,28,2),center:n=>Math.ceil(n/4),sides:"Filas rectas del centro",
+    ring:"cuadrado",buchas:"por definir según la boca",ballast:"por definir al probarlo"},
+  tricornio:{name:"Tricornio",cuts:["recto","triangulos"],faces:3,sizes:range(1,31),
+    ring:"triangular o redondo",buchas:"por definir según la boca",ballast:"por definir al probarlo"},
+  trompo:{name:"Trompo",cuts:["recto","triangulos"],faces:4,sizes:range(2,20),center:n=>2*n,sides:"Pliegos del borde recto",
+    ring:"cuadrado o redondo",buchas:"por definir según la boca",ballast:"por definir al probarlo"},
   girasol:{name:"Girasol",faces:10,sizes:[1],
     ring:"redondo, con el diámetro que pongas en Medidas",buchas:"por definir según la boca",ballast:"por definir al probarlo"}
 };
+export const isBox=project=>project.type==="caja"||project.type==="semicaja";
+// Globos cuya cara sale de cuántos pliegos llevan, sin medidas sueltas.
+export const isShaped=project=>isBox(project)||project.type==="tricornio"||project.type==="trompo";
+export const centerLimits=project=>project.type==="trompo"?[1,40]:[1,30];
+// Medidas de la cara de un globo de isShaped. El ancho va en pliegos.
+export function shaped(type,cols,center,sheetW=defaults.sheetW,sheetH=defaults.sheetH){
+  const kind=types[type],base={type,faces:kind.faces,belly:50,sheetW,sheetH,cols};
+  if(type==="tricornio"){
+    const short=cols*sheetW,long=cols*sheetH,spine=Math.hypot(short,long);
+    return {...base,rows:cols,faceW:2*short*long/spine,faceH:spine,belly:100*(short/spine)**2};
+  }
+  const rows=cols+center;
+  return {...base,center,rows,faceW:cols*sheetW,faceH:rows*sheetH};
+}
+// Cambia el ancho o el tramo recto y acomoda el dibujo.
+export function reshape(project,changes){
+  const kind=typeOf(project),cols=changes.cols??project.cols,center=changes.center??project.center;
+  if(!kind.sizes.includes(cols))return {error:`El ancho puede ir de ${kind.sizes[0]} a ${kind.sizes.at(-1)} pliegos${isBox(project)?", en números pares":""}.`};
+  const [min,max]=centerLimits(project);
+  if(kind.center&&!(Number.isInteger(center)&&center>=min&&center<=max))return {error:`Usa un número entero entre ${min} y ${max}.`};
+  const values=shaped(project.type,cols,center,project.sheetW,project.sheetH),next={...project,...values};
+  if(!foldedDimensions(next))return {error:"Con esas medidas el globo no cierra."};
+  return {values:{...values,size:cols,pixels:recolor(project,next)}};
+}
 export const typeOf=project=>types[project.type]||types.puntilla;
 export function moldSheets(project){
   if(isFlower(project)){const strips=flowerStrips(project);return strips.cone*project.cone+strips.tip*project.tip;}
+  if(isShaped(project))return Math.round(area(outline(project))*project.faceW*project.faceH*project.faces/(project.sheetW*project.sheetH)*1e6)/1e6;
   return project.cols*project.rows*project.faces/2;
 }
 export function preset(type,size,sheetW=defaults.sheetW,sheetH=defaults.sheetH){
@@ -169,8 +330,9 @@ export function preset(type,size,sheetW=defaults.sheetW,sheetH=defaults.sheetH){
     const board=flowerBoard(flower);
     return {...flower,faceW:board.w,faceH:board.h};
   }
+  if(!kind.grid)return {...shaped(type,size,kind.center?.(size),sheetW,sheetH),size,pixels:[]};
   const {cols,rows}=kind.grid(size);
-  return {type,size,faces:kind.faces,belly:kind.belly,sheetW,sheetH,cols,rows,faceW:cols*sheetW,faceH:rows*sheetH};
+  return {type,size,pixels:[],faces:kind.faces,belly:kind.belly,sheetW,sheetH,cols,rows,faceW:cols*sheetW,faceH:rows*sheetH};
 }
 
 // Globo girasol: cono arriba, una punta de 4 caras frente a cada cara y cono abajo, con la boca.
