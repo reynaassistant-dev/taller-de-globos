@@ -1,4 +1,4 @@
-import {palette,chromatic,colors,defaults,cells,area,tally,surfaces,foldedDimensions,rgb,types,typeOf,moldSheets,preset,reach,isFlower,flowerGuides,flowerGeometry,flowerStrips,flowerDefaults,reshapeFlower,cuts,cutOf,outline,inside,recolor,isShaped,reshape,centerLimits,isMold,reshapeMold,moldTable,moldVolume,moldSvg} from "./model.mjs";
+import {palette,chromatic,colors,defaults,cells,area,tally,surfaces,foldedDimensions,rgb,types,typeOf,moldSheets,preset,reach,isFlower,flowerGuides,flowerGeometry,flowerStrips,flowerDefaults,reshapeFlower,cuts,cutOf,outline,inside,recolor,isShaped,reshape,centerLimits,isMold,reshapeMold,moldTable,moldVolume,moldSvg,straightMouth} from "./model.mjs";
 const $=id=>document.getElementById(id);
 const canvas=$("drawing"), ctx=canvas.getContext("2d");
 const storage="taller-globos-v1";
@@ -153,7 +153,7 @@ function materials(){
   const items=[
     `${fmt(moldSheets(project))} hojas de papel seda de ${fmt(project.sheetW)} × ${fmt(project.sheetH)} cm, repartidas por color como dice el conteo de abajo. Compra algunas de más para errores de corte.`,
     "Cola vinílica (pegante blanco) y un pincel o una espátula delgada.",
-    `Alambre galvanizado de 1,2 mm para el aro (${kind.ring}) y para la araña.`,
+    straightMouth(project)?.suggested?.material?`Aro ${kind.ring}: ${straightMouth(project).suggested.material}. Alambre para la araña.`:`Alambre galvanizado de 1,2 mm para el aro (${kind.ring}) y para la araña.`,
     `Buchas: ${kind.buchas}, hechas con papel de cocina enrollado.`,
     `Lastre: ${kind.ballast}.`,
     "Regla metálica, cúter o tijeras, y una superficie plana para pegar."
@@ -185,7 +185,17 @@ function cutSettings(){
   const folded=foldedDimensions(project),metres=cm=>fmt(Math.round(cm)/100);
   // Con caras impares el ancho es el lado del triángulo o lo más largo entre esquinas.
   const wide=folded&&2*reach(project).radius*(project.faces%2?Math.cos(Math.PI/(2*project.faces)):1);
-  $("built").textContent=folded?`Armado mide unos ${metres(folded.upper+folded.lower)} m de alto y ${metres(wide)} m entre esquinas, sin cortar la boca ni descontar lo que se monta un papel sobre otro.`:"";
+  const mouth=straightMouth(project),cm=value=>fmt(Math.round(value*10)/10);
+  $("built").textContent=folded?`Armado mide unos ${metres(folded.upper+folded.lower-(mouth.cut?Math.min(...mouth.ring.map(p=>p[2])):0))} m de alto y ${metres(wide)} m entre esquinas, sin descontar lo que se monta un papel sobre otro.`:"";
+  $("ringSide").value=mouth?mouth.side:"";
+  $("ringSide").max=mouth?.max;
+  const {suggested}=mouth||{};
+  $("ring-note").textContent=!mouth?"":suggested?`Tamaño sugerido: ${cm(suggested.side)} × ${cm(suggested.side)} cm${suggested.material?`, en ${suggested.material}`:""}. ${suggested.rule?"Este tamaño no está en la tabla de globosdemolde.com. Sale de su regla para cajas: la décima parte del alto.":"Dato de globosdemolde.com."} Déjalo vacío para volver al sugerido.`:
+    "No hay tamaño sugerido para este globo. Escribe el de tu aro.";
+  $("ring-cut").hidden=!mouth?.cut;
+  $("ring-cut").textContent=!mouth?.cut?"":project.type==="trompo"?`En cada cara, marca ${cm(mouth.cut)} cm por los dos bordes desde la punta de abajo y corta de una marca a la otra. El corte mide ${cm(mouth.side)} cm.`:
+    `Corta cada cara a ${cm(mouth.cut)} cm de la punta de abajo, medidos por el centro. Ahí mide ${cm(mouth.side)} cm de ancho.`;
+  $("ring-wire").textContent=!mouth?.cut?"Sin boca: el globo queda cerrado abajo.":`El contorno del aro es ${project.faces} × ${cm(mouth.side)} = ${cm(mouth.wire)} cm. El conteo de pliegos incluye el papel que se quita en la boca.`;
   if(!isShaped(project))return;
   $("shapeCols").value=project.cols;
   $("shapeCols").step=kind.sizes[1]-kind.sizes[0];
@@ -377,26 +387,37 @@ function render(){
   if(view==="grid"){
     const [x,y,w,h]=bounds();
     for(const cell of layout)paint(cell.poly.map(([u,v])=>[x+u*w,y+v*h]),colors[project.pixels[cell.index]]?.hex||"#eeedf4","#aaa6b8");
+    const spot=([u,v])=>[x+u*w,y+v*h];
+    const trace=line=>{ctx.beginPath();line.forEach((point,i)=>i?ctx.lineTo(...spot(point)):ctx.moveTo(...spot(point)));};
+    // Punta que se quita, línea roja del corte y su medida.
+    const drawCut=(line,removed,cut)=>{
+      ctx.setLineDash([5,4]);
+      trace(removed);
+      ctx.closePath();
+      ctx.strokeStyle="#9a93ab";
+      ctx.lineWidth=1.5;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      trace(line);
+      ctx.strokeStyle="#d3202c";
+      ctx.lineWidth=3;
+      ctx.stroke();
+      ctx.font="600 17px system-ui,sans-serif";
+      ctx.fillStyle="#b3121d";
+      const text=`Corte de la boca: ${fmt(Math.round(cut*10)/10)} cm`,[tx,ty]=spot(line[1]),[sx,sy]=spot(line[0]);
+      const fits=tx+8+ctx.measureText(text).width<size.w;
+      ctx.textAlign=fits?"left":"right";
+      ctx.fillText(text,fits?tx+8:sx-8,(fits?ty:sy)+6);
+    };
     if(isFlower(project)){
-      const guides=flowerGuides(project),spot=([u,v])=>[x+u*w,y+v*h];
-      const trace=line=>{ctx.beginPath();line.forEach((point,i)=>i?ctx.lineTo(...spot(point)):ctx.moveTo(...spot(point)));};
+      const guides=flowerGuides(project);
       ctx.strokeStyle="#60546b";
       ctx.lineWidth=1.5;
       ctx.setLineDash([5,4]);
       for(const line of guides.seams){trace(line);ctx.stroke();}
-      if(guides.removed){trace(guides.removed);ctx.closePath();ctx.strokeStyle="#9a93ab";ctx.stroke();}
       ctx.setLineDash([]);
+      if(guides.cut)drawCut(guides.cut,guides.removed,flowerGeometry(project).cutLength);
       ctx.font="600 17px system-ui,sans-serif";
-      if(guides.cut){
-        trace(guides.cut);
-        ctx.strokeStyle="#d3202c";
-        ctx.lineWidth=3;
-        ctx.stroke();
-        const [tx,ty]=spot(guides.cut[1]);
-        ctx.fillStyle="#b3121d";
-        ctx.textAlign="left";
-        ctx.fillText(`Corte de la boca: ${fmt(Math.round(flowerGeometry(project).cutLength*10)/10)} cm`,tx+8,ty+6);
-      }
       ctx.fillStyle="#56617a";
       ctx.textAlign="center";
       const [lx,ly]=spot(guides.label);
@@ -409,6 +430,12 @@ function render(){
     ctx.strokeStyle="#60546b";
     ctx.lineWidth=1.5;
     ctx.stroke();
+    const mouth=straightMouth(project);
+    if(mouth?.cut){
+      // La línea sale un poco de la cara para que se vea.
+      const [[ax,ay],[bx,by]]=mouth.line,out=.12;
+      drawCut([[ax-(bx-ax)*out,ay-(by-ay)*out],[bx+(bx-ax)*out,by+(by-ay)*out]],[...mouth.line,mouth.tip],mouth.cut);
+    }
     return;
   }
   const folded=foldedDimensions(project);
@@ -655,6 +682,20 @@ for(const [id,key] of Object.entries(moldInputs))$(id).onchange=()=>{
   save();
   refresh();
 };
+$("ringSide").onchange=()=>{
+  const value=$("ringSide").value.trim(),{max,side}=straightMouth(project)||{},next=value===""?undefined:Number(value);
+  const wrong=next!==undefined&&!(next>=0&&next<=max);
+  $("ring-error").textContent=wrong?`La boca puede medir entre 0 y ${max} cm.`:"";
+  if(wrong){$("ringSide").value=side;return;}
+  if(next===project.mouth||next===side){$("ringSide").value=side;return;}
+  const source=drawn.get(project.id);
+  remember();
+  // La boca no cambia el dibujo.
+  if(source)drawn.set(project.id,source);
+  project.mouth=next;
+  save();
+  refresh();
+};
 $("undo").onclick=undo;
 document.addEventListener("keydown",event=>{
   if((event.ctrlKey||event.metaKey)&&!event.shiftKey&&event.key.toLowerCase()==="z"&&!event.target.closest("input,select,textarea")&&!$("workshop").hidden){
@@ -727,7 +768,7 @@ $("export").onclick=()=>{
 };
 $("openSettings").onclick=()=>{
   for(const field of fields)$(field).value=project[field];
-  $("flower-error").textContent=$("shape-error").textContent=$("mold-error").textContent="";
+  $("flower-error").textContent=$("shape-error").textContent=$("mold-error").textContent=$("ring-error").textContent="";
   $("settingsPopup").showModal();
 };
 $("openProjects").onclick=()=>{renderProjects();$("projectsPopup").showModal();};

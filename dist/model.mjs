@@ -243,12 +243,15 @@ function outward(points){
 export function surfaces(project,layout=cells(project)){
   if(isFlower(project))return flowerSurfaces(project);
   if(!foldedDimensions(project))return [];
+  const mouth=isMold(project)?null:straightMouth(project);
+  if(mouth?.cut)layout=layout.map(cell=>({...cell,poly:keep(cell.poly,mouth.above)})).filter(({poly})=>poly.length>2&&area(poly)>EPS);
   const result=(project.type==="trompo"?topSurfaces:bandSurfaces)(project,layout).map(poly=>({...poly,out:outward(poly.points)}));
   if(isMold(project)&&project.mouth){
     // La boca: solo se ve desde abajo y no se exporta como papel.
     const radius=Math.PI*project.mouth/project.faces/(2*Math.sin(Math.PI/project.faces));
     result.push({mouth:true,out:[0,0,-1],points:Array.from({length:project.faces},(_,i)=>[radius*Math.cos(2*Math.PI*i/project.faces),radius*Math.sin(2*Math.PI*i/project.faces),0])});
   }
+  if(mouth?.cut)result.push({mouth:true,out:[0,0,-1],points:mouth.ring});
   return result;
 }
 function bandSurfaces(project,layout){
@@ -305,7 +308,7 @@ export const types={
   // "center" son las filas de pliegos del tramo recto; "sides" dice cómo se llaman esas filas.
   caja:{name:"Caja",cuts:["recto","triangulos","invertido"],faces:4,sizes:range(4,28,2),center:n=>n/2,sides:"Filas rectas del centro",
     ring:"cuadrado",buchas:"por definir según la boca",ballast:"por definir al probarlo"},
-  semicaja:{name:"Semicaja",cuts:["recto","triangulos","invertido"],faces:4,sizes:range(4,28,2),center:n=>Math.ceil(n/4),sides:"Filas rectas del centro",
+  semicaja:{name:"Semicaja",cuts:["recto","triangulos","invertido"],faces:4,sizes:range(4,28,2),center:()=>1,sides:"Filas rectas del centro",
     ring:"cuadrado",buchas:"por definir según la boca",ballast:"por definir al probarlo"},
   tricornio:{name:"Tricornio",cuts:["recto","triangulos"],faces:3,sizes:range(1,31),
     ring:"triangular o redondo",buchas:"por definir según la boca",ballast:"por definir al probarlo"},
@@ -573,4 +576,49 @@ export function moldSvg(project){
   const path=outline(project).map(([x,y],i)=>`${i?"L":"M"}${n(pad+x*w)} ${n(pad+y*h)}`).join("")+"Z";
   const marks=moldTable(project).slice(1,-1).map(({long,width})=>`<path d="M${n(cx-width*5)} ${n(pad+long*10)}H${n(cx+width*5)}"/>`).join("");
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${n(w+2*pad)}mm" height="${n(h+2*pad)}mm" viewBox="0 0 ${n(w+2*pad)} ${n(h+2*pad)}"><path d="${path}" fill="none" stroke="#000" stroke-width="1"/><g fill="none" stroke="#999" stroke-width=".4">${marks}<path stroke-dasharray="8 6" d="M${n(cx)} ${pad}V${n(pad+h)}"/></g></svg>`;
+}
+
+
+// Boca de los globos de corte recto. Tamaños y materiales de globosdemolde.com/candilejas:
+// casillas de ancho → [lado del aro en cm, material].
+const wood=(side,wire)=>`madera cuadrada de ${side} × ${side} cm${wire?` o alambre calibre ${wire}`:""}`;
+const mouthTables={
+  cojin:{4:[28,"alambre calibre 16"],6:[42,"alambre calibre 14"],8:[60,wood("1,5",12)],10:[70,wood("1,5",10)],12:[84,wood("2",10)],
+    14:[100,wood("2")],16:[110,wood("2")],18:[125,wood("2")],20:[140,wood("2,5")],22:[150,wood("2,5")],24:[170,wood("2,5")],
+    26:[180,wood("3")],28:[195,wood("3")],30:[210,wood("3")],32:[220,wood("4")]},
+  puntilla:{4:[42,"alambre calibre 16"],6:[65,wood("1,5",12)],8:[85,wood("1,5")],10:[100,wood("2")],12:[125,wood("2")],14:[150,wood("2")],
+    16:[170,wood("2,5")],18:[190,wood("2,5")],20:[200,wood("3")],22:[230,wood("3")],24:[250,wood("3")],26:[270,wood("4")]},
+  caja:{4:[42,"alambre calibre 14"],6:[63,wood("1,5",12)],8:[84,wood("2",10)],10:[105,wood("2")]}
+};
+// Sugerencia para este globo, o null si no hay dato. En la tabla de la caja el aro siempre mide
+// la décima parte del alto de la cara; "rule" avisa que el tamaño sale de esa regla.
+export function suggestedMouth(project){
+  const type=project.type||"puntilla",{cols,rows,faceW,faceH,sheetW,sheetH,faces,belly}=project;
+  if(sheetW!==50||sheetH!==70||faces!==4||Math.abs(faceW-cols*50)>EPS||Math.abs(faceH-rows*70)>EPS)return null;
+  if(type==="cojin"&&(rows!==cols||belly!==50)||type==="puntilla"&&(rows!==1.5*cols||Math.abs(belly-100/3)>1e-6))return null;
+  const row=type==="caja"&&project.center!==cols/2?null:mouthTables[type]?.[cols];
+  if(row)return {side:row[0],material:row[1]};
+  return type==="caja"?{side:Math.round(faceH/10),rule:true}:null;
+}
+// Lado del aro, dónde se corta cada cara y el hueco en 3D.
+export function straightMouth(project){
+  if(isFlower(project)||isMold(project)||!foldedDimensions(project))return null;
+  const {faces,faceW,faceH,cols,sheetW,sheetH}=project,suggested=suggestedMouth(project),top=project.type==="trompo";
+  const slant=Math.hypot(cols*sheetW,cols*sheetH),narrow=2*Math.sin(Math.atan2(sheetW,sheetH)/2);
+  const from=top?0:profile(project).at(-2)[0],max=Math.floor(.6*(top?narrow*Math.min(slant,(project.rows-cols)*sheetH):faceW));
+  // Si la cara se achica, la boca escrita se ajusta a lo que cabe.
+  const side=Math.min(max,project.mouth??suggested?.side??0);
+  const result={side,suggested,max,cut:0,wire:side*faces};
+  if(!side)return result;
+  if(top){
+    // Se mide lo mismo por los dos bordes desde la punta de abajo.
+    const cut=side/narrow,{half,shift,radius}=topGeometry(project),t=cut/slant,u=cut/((project.rows-cols)*sheetH);
+    const a=[1-t,1-t*cols/project.rows],b=[1,1-cut/faceH];
+    const line=([x,y])=>(x-a[0])*(b[1]-a[1])-(y-a[1])*(b[0]-a[0]),sign=Math.sign(line([0,0]));
+    return {...result,cut,line:[a,b],tip:[1,1],above:p=>sign*line(p),
+      ring:[0,1,2,3].map(turn=>{const k=turn%2?t:u;return [radius*k*Math.cos(turn*Math.PI/2),radius*k*Math.sin(turn*Math.PI/2),k*(half+(turn%2?-shift:shift))];})};
+  }
+  const share=side/faceW,cut=share*(1-from)*faceH,y=1-cut/faceH,radius=side/(2*Math.sin(Math.PI/faces)),z=share*rises(project).at(-1);
+  return {...result,cut,line:[[.5-share/2,y],[.5+share/2,y]],tip:[.5,1],above:p=>y-p[1],
+    ring:Array.from({length:faces},(_,i)=>[radius*Math.cos(2*Math.PI*i/faces),radius*Math.sin(2*Math.PI*i/faces),z])};
 }
