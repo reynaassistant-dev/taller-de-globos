@@ -43,6 +43,7 @@ export function area(poly){
   },0))/2;
 }
 export function cells(project){
+  if(isStar(project))return starCells(project);
   const outline=[[.5,0],[1,project.belly/100],[.5,1],[0,project.belly/100]];
   const result=[];
   for(let row=0;row<project.rows;row++){
@@ -57,6 +58,7 @@ export function cells(project){
   return result;
 }
 export function tally(project,layout=cells(project)){
+  if(isStar(project))return starTally(project);
   const result=new Map();
   for(const cell of layout){
     const code=project.pixels[cell.index];
@@ -71,13 +73,21 @@ export function tally(project,layout=cells(project)){
   return [...result.values()].sort((a,b)=>b.total-a.total);
 }
 export function foldedDimensions(project){
+  if(isStar(project))return {upper:starSize.height/2,lower:starSize.height/2};
   const belt=project.belly/100;
   const apothem=project.faceW/(2*Math.tan(Math.PI/project.faces));
   const top=project.faceH*belt,bottom=project.faceH*(1-belt);
   if(Math.min(top,bottom)<=apothem)return null;
   return {upper:Math.sqrt(top**2-apothem**2),lower:Math.sqrt(bottom**2-apothem**2)};
 }
+// Medida desde el centro hasta lo más lejano, para que el 3D quepa en la pantalla.
+export function reach(project){
+  if(isStar(project))return {radius:starSize.reach,extent:starSize.height/2};
+  const radius=project.faceW/(2*Math.sin(Math.PI/project.faces)),folded=foldedDimensions(project);
+  return {radius,extent:Math.hypot(radius,(folded.upper+folded.lower)/2)};
+}
 export function surfaces(project,layout=cells(project)){
+  if(isStar(project))return starSurfaces(project);
   const result=[];
   const belt=project.belly/100;
   const folded=foldedDimensions(project);
@@ -111,15 +121,107 @@ export const types={
   puntilla:{name:"Puntilla",faces:4,belly:100/3,sizes:range(2,30),grid:k=>({cols:2*k,rows:3*k}),
     ring:"cuadrado o redondo",buchas:"2 rollos de unos 10 cm de largo y 3,5 cm de diámetro",ballast:"opcional"},
   cojin:{name:"Cojín",faces:4,belly:50,sizes:range(4,80,2),grid:n=>({cols:n,rows:n}),
-    ring:"cuadrado",buchas:"2 rollos de unos 8 cm de largo y 3 cm de diámetro",ballast:"necesario"}
+    ring:"cuadrado",buchas:"2 rollos de unos 8 cm de largo y 3 cm de diámetro",ballast:"necesario"},
+  estrella:{name:"Estrella",faces:10,sizes:[1],
+    ring:"por definir según la boca",buchas:"por definir según la boca",ballast:"por definir al probarlo"}
 };
 export const typeOf=project=>types[project.type]||types.puntilla;
 export function moldSheets(project){
+  if(isStar(project)){const strips=starStrips(project);return strips.cone*CONE+strips.tip*TIP;}
   return project.cols*project.rows*project.faces/2;
 }
 export function preset(type,size,sheetW=defaults.sheetW,sheetH=defaults.sheetH){
   const kind=types[type];
   if(!kind||!kind.sizes.includes(size))throw new Error("Tipo o tamaño no disponible.");
+  if(type==="estrella")return {type,size,faces:kind.faces,sheetW:50,sheetH:70,cols:1,rows:CONE+TIP,belly:50,
+    faceW:BOARD.w,faceH:BOARD.h,reuseTips:false,pixels:["1596","1110","1311","1110","1596","1018","1311","1018"]};
   const {cols,rows}=kind.grid(size);
   return {type,size,faces:kind.faces,belly:kind.belly,sheetW,sheetH,cols,rows,faceW:cols*sheetW,faceH:rows*sheetH};
+}
+
+// Globo estrella: 10 caras, con cono arriba, una punta de 4 caras en el centro y cono abajo.
+// Los pliegos van parados (50 × 70). Una tira cortada en diagonal da dos triángulos de 50 cm de base;
+// dos triángulos unidos por el corte recto forman una cara de 100 cm con un trazo central.
+// project.pixels guarda un color por pliego de la tira: 0 a 4 el cono y 5 a 7 la punta,
+// siempre desde el extremo agudo hacia el centro del globo.
+export const CONE=5,TIP=3;
+const SIDE=100,LONG=70,FACES=10;
+const BOARD={w:350,h:2*CONE*LONG+SIDE};
+export const isStar=project=>project.type==="estrella";
+const apothem=SIDE/(2*Math.tan(Math.PI/FACES));
+const coneHeight=Math.sqrt((CONE*LONG)**2-apothem**2);
+const tipLength=Math.sqrt((TIP*LONG)**2-(SIDE/2)**2);
+const starSize={height:2*coneHeight+SIDE,reach:apothem+tipLength};
+export const starMeasures={height:starSize.height,width:2*starSize.reach};
+export function starStrips(project){
+  // Cono: el sobrante de la tira de arriba es la cara de abajo, dos tiras por cada par de caras.
+  // Punta: 4 caras por punta y 2 triángulos por cara. Con el sobrante bastan la mitad de las tiras.
+  return {cone:2*FACES,tip:FACES*4*(project.reuseTips?1:2)};
+}
+// Parte un triángulo en franjas, una por pliego. "slots" va de la punta a la base.
+function bands(tip,left,right,slots){
+  const mix=(end,t)=>tip.map((v,i)=>v+(end[i]-v)*t);
+  return slots.map((index,i)=>{
+    const a=i/slots.length,b=(i+1)/slots.length;
+    return {index,points:[...(i?[mix(left,a),mix(right,a)]:[tip]),mix(right,b),mix(left,b)]};
+  });
+}
+const coneSlots=[0,1,2,3,4],tipSlots=[5,6,7];
+// Al aprovechar el sobrante, las caras de los lados de cada punta llevan la tira al revés.
+const sideSlots=project=>project.reuseTips?[...tipSlots].reverse():tipSlots;
+export function starCells(project){
+  const c=SIDE/2,top=CONE*LONG,bottom=top+SIDE,mid=[c,top+c],side=sideSlots(project);
+  return [
+    ...bands([c,0],[0,top],[SIDE,top],coneSlots),
+    ...bands([c,BOARD.h],[SIDE,bottom],[0,bottom],[...coneSlots].reverse()),
+    ...bands(mid,[0,top],[SIDE,top],tipSlots),
+    ...bands(mid,[SIDE,bottom],[0,bottom],tipSlots),
+    ...bands(mid,[0,bottom],[0,top],side),
+    ...bands(mid,[SIDE,top],[SIDE,bottom],side),
+    // La cara de la punta, al doble de tamaño para poder tocarla.
+    ...bands([250,190],[150,610],[350,610],tipSlots)
+  ].map(({index,points})=>({index,poly:points.map(([x,y])=>[x/BOARD.w,y/BOARD.h])}));
+}
+// Trazos centrales y contorno del tablero.
+export const starSeams=[[[50,0],[50,350]],[[50,450],[50,800]],[[250,190],[250,610]]]
+  .map(line=>line.map(([x,y])=>[x/BOARD.w,y/BOARD.h]));
+export function starTally(project){
+  const strips=starStrips(project),result=new Map();
+  project.pixels.forEach((code,index)=>{
+    if(!colors[code])return;
+    const item=result.get(code)||{...colors[code],pieces:0,total:0,cm2:0,pliegos:0};
+    const cone=index<CONE,slots=cone?CONE:TIP,near=cone?index:index-CONE;
+    // Fracción de la cara que ocupa la franja número n contada desde la punta.
+    const share=n=>(2*n+1)/slots**2;
+    const faceArea=slots*LONG*SIDE/2;
+    const flip=slots-1-near;
+    item.pieces+=cone?4:8;
+    item.cm2+=FACES*faceArea*(cone?share(near)+share(flip):2*share(near)+2*share(project.reuseTips?flip:near));
+    item.pliegos+=cone?strips.cone:strips.tip;
+    item.total=item.pieces*FACES;
+    result.set(code,item);
+  });
+  return [...result.values()].sort((a,b)=>b.pliegos-a.pliegos);
+}
+export function starSurfaces(project){
+  const result=[],radius=SIDE/(2*Math.sin(Math.PI/FACES)),mid=starSize.height/2,half=SIDE/2,side=sideSlots(project);
+  const add=(tip,left,right,slots,center)=>{
+    const a=left.map((v,i)=>v-tip[i]),b=right.map((v,i)=>v-tip[i]);
+    let normal=[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+    if(normal.reduce((sum,v,i)=>sum+v*(tip[i]-center[i]),0)<0)normal=normal.map(v=>-v);
+    for(const band of bands(tip,left,right,slots))result.push({points:band.points,normal,code:project.pixels[band.index]});
+  };
+  for(let face=0;face<FACES;face++){
+    const [a,b]=[face,face+1].map(n=>2*Math.PI*n/FACES),m=(a+b)/2;
+    const at=(angle,z)=>[radius*Math.cos(angle),radius*Math.sin(angle),mid+z];
+    const [ta,tb,ba,bb]=[at(a,half),at(b,half),at(a,-half),at(b,-half)],center=[0,0,mid];
+    add([0,0,2*mid],ta,tb,coneSlots,center);
+    add([0,0,0],ba,bb,[...coneSlots].reverse(),center);
+    const tip=[starSize.reach*Math.cos(m),starSize.reach*Math.sin(m),mid];
+    add(tip,ta,tb,tipSlots,center);
+    add(tip,ba,bb,tipSlots,center);
+    add(tip,ta,ba,side,center);
+    add(tip,tb,bb,side,center);
+  }
+  return result;
 }

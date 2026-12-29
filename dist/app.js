@@ -1,4 +1,4 @@
-import {palette,chromatic,colors,defaults,cells,area,tally,surfaces,foldedDimensions,rgb,types,typeOf,moldSheets,preset} from "./model.mjs";
+import {palette,chromatic,colors,defaults,cells,area,tally,surfaces,foldedDimensions,rgb,types,typeOf,moldSheets,preset,reach,isStar,CONE,starSeams,starStrips,starMeasures} from "./model.mjs";
 const $=id=>document.getElementById(id);
 const canvas=$("drawing"), ctx=canvas.getContext("2d");
 const storage="taller-globos-v1";
@@ -72,7 +72,7 @@ function setZoom(next){
 const history=new Map();
 function remember(){
   const stack=history.get(project.id)||[];
-  stack.push({pixels:[...project.pixels],...Object.fromEntries(fields.map(field=>[field,project[field]]))});
+  stack.push({pixels:[...project.pixels],reuseTips:project.reuseTips,...Object.fromEntries(fields.map(field=>[field,project[field]]))});
   if(stack.length>50)stack.shift();
   history.set(project.id,stack);
   $("undo").disabled=false;
@@ -132,6 +132,8 @@ function setReference(){
 function refresh(){
   layout=cells(project);
   mesh=[];
+  $("workshop").dataset.type=project.type||"puntilla";
+  $("settingsPopup").dataset.type=project.type||"puntilla";
   $("meta").textContent=`${project.faces} caras · ${fmt(moldSheets(project))} hojas · ${project.sheetW} × ${project.sheetH} cm por pliego`;
   tables();
   render();
@@ -148,8 +150,40 @@ function materials(){
   ];
   $("materials").replaceChildren(...items.map(text=>{const li=document.createElement("li");li.textContent=text;return li;}));
 }
+// Estrella: un botón por pliego de cada tira, para no depender de tocar la franja exacta.
+function slots(){
+  $("slots").hidden=!isStar(project);
+  if(!isStar(project))return;
+  const group=(title,from,to)=>{
+    const box=document.createElement("div"),label=document.createElement("span");
+    label.textContent=title;
+    box.append(label,...project.pixels.slice(from,to).map((code,i)=>{
+      const button=document.createElement("button");
+      button.style.background=colors[code]?.hex||"#eeedf4";
+      button.setAttribute("aria-label",`${title}, pliego ${i+1}: ${colors[code]?.name||"sin color"}`);
+      button.onclick=()=>setPixel(from+i);
+      return button;
+    }));
+    return box;
+  };
+  $("slots").replaceChildren(group("Cono",0,CONE),group("Punta",CONE,project.pixels.length));
+  const strips=starStrips(project);
+  $("reuseTips").checked=Boolean(project.reuseTips);
+  $("star-strips").textContent=`Conos: ${strips.cone} tiras de 5 pliegos. Puntas: ${strips.tip} tiras de 3 pliegos.`;
+  $("star-size").textContent=`Armado mide unos ${fmt(Math.round(starMeasures.height)/100)} m de alto y ${fmt(Math.round(starMeasures.width)/100)} m de ancho, de punta a punta.`;
+}
+function setPixel(index){
+  if(project.pixels[index]===color)return;
+  remember();
+  project.pixels[index]=color;
+  mesh=[];
+  save();
+  tables();
+  render();
+}
 function tables(){
   materials();
+  slots();
   const items=tally(project,layout);
   const sum=totals(items);
   $("summary").textContent=`${plural(sum.total,"pieza coloreada","piezas coloreadas")} · ${plural(items.length,"color","colores")} · ${fmt(sum.pliegos)} pliegos mín.`;
@@ -168,7 +202,7 @@ function tables(){
   const ridge=project.faceH*project.belly/100;
   const topSide=Math.hypot(project.faceW/2,ridge);
   const bottomSide=Math.hypot(project.faceW/2,project.faceH-ridge);
-  $("diagonal").textContent=`Ancho máximo a ${fmt(ridge)} cm desde la punta superior (${fmt(project.belly)} %). Bordes inclinados de ${fmt(topSide)} cm arriba y ${fmt(bottomSide)} cm abajo.`;
+  if(!isStar(project))$("diagonal").textContent=`Ancho máximo a ${fmt(ridge)} cm desde la punta superior (${fmt(project.belly)} %). Bordes inclinados de ${fmt(topSide)} cm arriba y ${fmt(bottomSide)} cm abajo.`;
   const sizes=new Map();
   const fullCell=1/(project.rows*project.cols);
   for(const cell of layout){
@@ -234,13 +268,29 @@ function render(){
   }
   $("hint").textContent=original?(project.source?"Imagen usada para la conversión":"Importa una imagen para verla aquí."):
     view==="3d"?"Arrastra para girar. Pellizca o usa + y − para acercar.":
-      "Selecciona un color y toca una casilla para corregirla.";
+      isStar(project)?"Elige un color y toca un pliego. Se pinta igual en las 10 caras.":"Selecciona un color y toca una casilla para corregirla.";
   if(original||guide)return;
   fitCanvas();
   ctx.clearRect(0,0,size.w,size.h);
   if(view==="grid"){
     const [x,y,w,h]=bounds();
     for(const cell of layout)paint(cell.poly.map(([u,v])=>[x+u*w,y+v*h]),colors[project.pixels[cell.index]]?.hex||"#eeedf4","#aaa6b8");
+    if(isStar(project)){
+      ctx.strokeStyle="#60546b";
+      ctx.lineWidth=1.5;
+      ctx.setLineDash([5,4]);
+      for(const line of starSeams){
+        ctx.beginPath();
+        line.forEach(([u,v],i)=>i?ctx.lineTo(x+u*w,y+v*h):ctx.moveTo(x+u*w,y+v*h));
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      ctx.fillStyle="#56617a";
+      ctx.font="600 17px system-ui,sans-serif";
+      ctx.textAlign="center";
+      ctx.fillText("Cara de la punta (×2)",x+w*250/350,y+h*.82);
+      return;
+    }
     ctx.beginPath();
     ctx.moveTo(x+w/2,y);
     ctx.lineTo(x+w,y+h*project.belly/100);
@@ -259,10 +309,11 @@ function render(){
   }
   if(!mesh.length)mesh=surfaces(project,layout);
   const c=Math.cos(angle),s=Math.sin(angle),v=Math.cos(tilt),u=Math.sin(tilt);
-  const radius=project.faceW/(2*Math.sin(Math.PI/project.faces));
-  const extent=Math.hypot(radius,(folded.upper+folded.lower)/2);
+  const {radius,extent}=reach(project);
   const scale=zoom3d*Math.min((size.w-(phone.matches?40:130))/(2*radius),(size.h-(phone.matches?40:85))/(2*extent));
-  const projection=mesh.map(poly=>{
+  // La estrella tiene entrantes: se descartan las caras que miran hacia atrás.
+  const front=({normal:n})=>!n||n[2]*u+(n[0]*s+n[1]*c)*v>0;
+  const projection=mesh.filter(front).map(poly=>{
     let depth=0;
     const points=poly.points.map(([x,y,z])=>{
       const a=x*c-y*s,b=x*s+y*c,h=z-(folded.upper+folded.lower)/2;
@@ -273,7 +324,9 @@ function render(){
   });
   projection.sort((a,b)=>a.depth-b.depth);
   for(const poly of projection){
-    const factor=.8+.2*Math.cos((poly.face+.5)*2*Math.PI/project.faces+angle-Math.PI/3);
+    const facing=poly.normal?Math.atan2(poly.normal[1],poly.normal[0]):(poly.face+.5)*2*Math.PI/project.faces;
+    const lift=poly.normal?.12*Math.sign(Math.round(poly.normal[2])):0;
+    const factor=Math.min(1,.8+lift+.2*Math.cos(facing+angle-Math.PI/3));
     const fill=rgb(colors[poly.code]?.hex||"#d4d0e2").map(x=>Math.round(x*factor));
     const tone=`rgb(${fill.join(",")})`;
     paint(poly.points,tone,tone);
@@ -284,19 +337,21 @@ function assignPixel(event){
   const [x,y,w,h]=bounds();
   const u=((event.clientX-rect.left)*size.w/rect.width-x)/w;
   const v=((event.clientY-rect.top)*size.h/rect.height-y)/h;
+  if(isStar(project)){
+    const hit=layout.find(({poly})=>{
+      const signs=poly.map(([a,b],i)=>{const [c,d]=poly[(i+1)%poly.length];return (c-a)*(v-b)-(d-b)*(u-a);});
+      return signs.every(n=>n>=0)||signs.every(n=>n<=0);
+    });
+    if(hit)setPixel(hit.index);
+    return;
+  }
   const col=Math.floor(u*project.cols),row=Math.floor(v*project.rows);
   const cell=layout.find(cell=>cell.col===col&&cell.row===row);
   if(!cell||!cell.poly.every(([a,b],i)=>{
     const [c,d]=cell.poly[(i+1)%cell.poly.length];
     return (c-a)*(v-b)-(d-b)*(u-a)>=-1e-8;
   }))return;
-  if(project.pixels[cell.index]===color)return;
-  remember();
-  project.pixels[cell.index]=color;
-  mesh=[];
-  save();
-  tables();
-  render();
+  setPixel(cell.index);
 }
 const fingers=new Map();
 const spread=()=>{const [a,b]=[...fingers.values()];return Math.hypot(a[0]-b[0],a[1]-b[1]);};
@@ -464,6 +519,12 @@ $("fitSheets").onclick=()=>{
   $("apply").click();
 };
 $("convert").onclick=()=>convert();
+$("reuseTips").onchange=()=>{
+  remember();
+  project.reuseTips=$("reuseTips").checked;
+  save();
+  refresh();
+};
 $("undo").onclick=undo;
 document.addEventListener("keydown",event=>{
   if((event.ctrlKey||event.metaKey)&&!event.shiftKey&&event.key.toLowerCase()==="z"&&!event.target.closest("input,select,textarea")&&!$("workshop").hidden){
@@ -480,13 +541,13 @@ $("clear").onclick=()=>{
   status("Cara limpia. Puedes deshacerlo.");
 };
 $("fill").onclick=()=>{
-  const empty=layout.filter(cell=>!colors[project.pixels[cell.index]]);
-  if(!empty.length)return status("No hay casillas vacías.");
+  const empty=[...new Set(layout.map(cell=>cell.index))].filter(index=>!colors[project.pixels[index]]);
+  if(!empty.length)return status("No hay espacios vacíos.");
   remember();
-  for(const cell of empty)project.pixels[cell.index]=color;
+  for(const index of empty)project.pixels[index]=color;
   save();
   refresh();
-  status(`${fmt(empty.length)} casillas rellenadas con ${colors[color].name}.`);
+  status(`${plural(empty.length,"espacio rellenado","espacios rellenados")} con ${colors[color].name}.`);
 };
 let shot="grid",shotBlob;
 // Dibuja la vista pedida completa, sin acercamiento, y deja la pantalla como estaba.
@@ -560,7 +621,7 @@ $("csv").onclick=()=>{
   rows.push(["","Total",sum.pieces,sum.total,sum.cm2.toFixed(2).replace(".",","),sum.pliegos].join(";"));
   download("\uFEFFCódigo;Color;Piezas por cara;Piezas totales;Área total (cm²);Pliegos mínimos\n"+rows.join("\n"),"csv","text/csv");
 };
-$("json").onclick=()=>download(JSON.stringify({version:1,geometry:"puntilla",...project},null,2),"json","application/json");
+$("json").onclick=()=>download(JSON.stringify({version:1,geometry:isStar(project)?"estrella":"puntilla",...project},null,2),"json","application/json");
 $("obj").onclick=()=>{
   if(!foldedDimensions(project)){status("Ajusta las dimensiones de la cara para exportar el 3D.");return;}
   const vertices=[],faces=[];
@@ -580,7 +641,7 @@ function fillSizes(){
   const type=$("newType").value,kind=types[type];
   const pick=kind.sizes.includes(10)?10:kind.sizes[0];
   $("newSize").replaceChildren(...kind.sizes.map(size=>{
-    const option=new Option(`${sizeLabel(size)} · ${fmt(moldSheets(preset(type,size)))} hojas`,size);
+    const option=new Option(`${type==="estrella"?"Conos de 5 y puntas de 3":sizeLabel(size)} · ${fmt(moldSheets(preset(type,size)))} hojas`,size);
     option.selected=size===pick;
     return option;
   }));
@@ -588,7 +649,7 @@ function fillSizes(){
 }
 function showSheets(){
   const p=preset($("newType").value,Number($("newSize").value));
-  $("newSheets").textContent=`${p.faces} caras · cuadrícula de ${p.cols} × ${p.rows} hojas por cara · ${fmt(moldSheets(p))} hojas de ${p.sheetW} × ${p.sheetH} cm en total.`;
+  $("newSheets").textContent=isStar(p)?`10 caras: cono, punta y cono · pliegos parados de 50 × 70 cm · ${fmt(moldSheets(p))} pliegos en total.`:`${p.faces} caras · cuadrícula de ${p.cols} × ${p.rows} hojas por cara · ${fmt(moldSheets(p))} hojas de ${p.sheetW} × ${p.sheetH} cm en total.`;
 }
 $("newType").replaceChildren(...Object.entries(types).map(([key,kind])=>new Option(kind.name,key)));
 $("newType").onchange=fillSizes;
@@ -601,14 +662,14 @@ $("createForm").onsubmit=event=>{
   const name=new FormData(event.target).get("name").trim();
   if(!name)return;
   const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,"0")).join("");
-  const item={id,name,...defaults,...preset($("newType").value,Number($("newSize").value)),pixels:[]};
+  const item={id,name,...defaults,pixels:[],...preset($("newType").value,Number($("newSize").value))};
   projects.push(item);
   save();
   $("create").close();
   event.target.reset();
   fillSizes();
   open(item);
-  status("Importa una imagen recortada al contorno de una sola cara.");
+  status(isStar(item)?"Elige un color y toca los pliegos del cono y de la punta.":"Importa una imagen recortada al contorno de una sola cara.");
 };
 $("import").title="Usa una imagen recortada al contorno de una sola cara";
 paintPalette();
