@@ -43,7 +43,7 @@ export function area(poly){
   },0))/2;
 }
 export function cells(project){
-  if(isStar(project))return starCells(project);
+  if(isFlower(project))return flowerCells(project);
   const outline=[[.5,0],[1,project.belly/100],[.5,1],[0,project.belly/100]];
   const result=[];
   for(let row=0;row<project.rows;row++){
@@ -58,7 +58,7 @@ export function cells(project){
   return result;
 }
 export function tally(project,layout=cells(project)){
-  if(isStar(project))return starTally(project);
+  if(isFlower(project))return flowerTally(project);
   const result=new Map();
   for(const cell of layout){
     const code=project.pixels[cell.index];
@@ -73,7 +73,7 @@ export function tally(project,layout=cells(project)){
   return [...result.values()].sort((a,b)=>b.total-a.total);
 }
 export function foldedDimensions(project){
-  if(isStar(project))return {upper:starSize.height/2,lower:starSize.height/2};
+  if(isFlower(project)){const shape=flowerGeometry(project);return shape&&{upper:shape.height/2,lower:shape.height/2};}
   const belt=project.belly/100;
   const apothem=project.faceW/(2*Math.tan(Math.PI/project.faces));
   const top=project.faceH*belt,bottom=project.faceH*(1-belt);
@@ -82,12 +82,12 @@ export function foldedDimensions(project){
 }
 // Medida desde el centro hasta lo más lejano, para que el 3D quepa en la pantalla.
 export function reach(project){
-  if(isStar(project))return {radius:starSize.reach,extent:starSize.height/2};
+  if(isFlower(project)){const shape=flowerGeometry(project);return {radius:shape.reach,extent:shape.height/2};}
   const radius=project.faceW/(2*Math.sin(Math.PI/project.faces)),folded=foldedDimensions(project);
   return {radius,extent:Math.hypot(radius,(folded.upper+folded.lower)/2)};
 }
 export function surfaces(project,layout=cells(project)){
-  if(isStar(project))return starSurfaces(project);
+  if(isFlower(project))return flowerSurfaces(project);
   const result=[];
   const belt=project.belly/100;
   const folded=foldedDimensions(project);
@@ -122,106 +122,152 @@ export const types={
     ring:"cuadrado o redondo",buchas:"2 rollos de unos 10 cm de largo y 3,5 cm de diámetro",ballast:"opcional"},
   cojin:{name:"Cojín",faces:4,belly:50,sizes:range(4,80,2),grid:n=>({cols:n,rows:n}),
     ring:"cuadrado",buchas:"2 rollos de unos 8 cm de largo y 3 cm de diámetro",ballast:"necesario"},
-  estrella:{name:"Estrella",faces:10,sizes:[1],
-    ring:"por definir según la boca",buchas:"por definir según la boca",ballast:"por definir al probarlo"}
+  girasol:{name:"Girasol",faces:10,sizes:[1],
+    ring:"redondo, con el diámetro que pongas en Medidas",buchas:"por definir según la boca",ballast:"por definir al probarlo"}
 };
 export const typeOf=project=>types[project.type]||types.puntilla;
 export function moldSheets(project){
-  if(isStar(project)){const strips=starStrips(project);return strips.cone*CONE+strips.tip*TIP;}
+  if(isFlower(project)){const strips=flowerStrips(project);return strips.cone*project.cone+strips.tip*project.tip;}
   return project.cols*project.rows*project.faces/2;
 }
 export function preset(type,size,sheetW=defaults.sheetW,sheetH=defaults.sheetH){
   const kind=types[type];
   if(!kind||!kind.sizes.includes(size))throw new Error("Tipo o tamaño no disponible.");
-  if(type==="estrella")return {type,size,faces:kind.faces,sheetW:50,sheetH:70,cols:1,rows:CONE+TIP,belly:50,
-    faceW:BOARD.w,faceH:BOARD.h,reuseTips:false,pixels:["1596","1110","1311","1110","1596","1018","1311","1018"]};
+  if(type==="girasol"){
+    const flower={type,size,...flowerDefaults,sheetW:50,sheetH:70,cols:1,rows:8,belly:50,pixels:["1596","1110","1311","1110","1596","1018","1311","1018"]};
+    const board=flowerBoard(flower);
+    return {...flower,faceW:board.w,faceH:board.h};
+  }
   const {cols,rows}=kind.grid(size);
   return {type,size,faces:kind.faces,belly:kind.belly,sheetW,sheetH,cols,rows,faceW:cols*sheetW,faceH:rows*sheetH};
 }
 
-// Globo estrella: 10 caras, con cono arriba, una punta de 4 caras en el centro y cono abajo.
-// Los pliegos van parados (50 × 70). Una tira cortada en diagonal da dos triángulos de 50 cm de base;
-// dos triángulos unidos por el corte recto forman una cara de 100 cm con un trazo central.
-// project.pixels guarda un color por pliego de la tira: 0 a 4 el cono y 5 a 7 la punta,
+// Globo girasol: cono arriba, una punta de 4 caras frente a cada cara y cono abajo, con la boca.
+// Los pliegos van parados. Una tira cortada en diagonal da dos triángulos del ancho de un pliego;
+// dos triángulos unidos por el corte recto forman una cara con un trazo central.
+// project.pixels guarda un color por pliego: primero la tira del cono y luego la de la punta,
 // siempre desde el extremo agudo hacia el centro del globo.
-export const CONE=5,TIP=3;
-const SIDE=100,LONG=70,FACES=10;
-const BOARD={w:350,h:2*CONE*LONG+SIDE};
-export const isStar=project=>project.type==="estrella";
-const apothem=SIDE/(2*Math.tan(Math.PI/FACES));
-const coneHeight=Math.sqrt((CONE*LONG)**2-apothem**2);
-const tipLength=Math.sqrt((TIP*LONG)**2-(SIDE/2)**2);
-const starSize={height:2*coneHeight+SIDE,reach:apothem+tipLength};
-export const starMeasures={height:starSize.height,width:2*starSize.reach};
-export function starStrips(project){
+export const flowerLimits={faces:[5,16],cone:[3,10],tip:[1,6]};
+export const flowerDefaults={faces:10,cone:5,tip:3,mouth:60,reuseTips:false};
+export const isFlower=project=>project.type==="girasol";
+export function flowerGeometry(project){
+  const {faces,cone,tip,mouth,sheetW,sheetH}=project;
+  const side=2*sheetW,coneSide=cone*sheetH,tipSide=tip*sheetH;
+  const apothem=side/(2*Math.tan(Math.PI/faces)),radius=side/(2*Math.sin(Math.PI/faces));
+  if(coneSide<=apothem||tipSide<=side/2)return null;
+  // El aro es redondo y su contorno se reparte por igual entre las caras.
+  const mouthSide=Math.PI*mouth/faces,cut=mouthSide/side;
+  const coneHeight=Math.sqrt(coneSide**2-apothem**2);
+  const tipLength=Math.sqrt(tipSide**2-(side/2)**2);
+  return {side,coneSide,tipSide,apothem,radius,coneHeight,reach:apothem+tipLength,height:2*coneHeight+side,
+    cut,mouthSide,cutLength:cut*coneSide,maxMouth:Math.floor(.7*side*faces/Math.PI)};
+}
+export function flowerBoard({cone,tip,sheetW,sheetH}){
+  const side=2*sheetW,h=2*cone*sheetH+side,gap=side/2;
+  const zoom=Math.min(2,.8*h/(tip*sheetH));
+  return {w:3.5*side,h,zoom,x:side+gap+side,top:(h-zoom*tip*sheetH)/2};
+}
+// Cambia caras, pliegos por tira o boca y acomoda los colores a la nueva cantidad de pliegos.
+export function reshapeFlower(project,changes){
+  const next={...project,...changes};
+  for(const [key,[min,max]] of Object.entries(flowerLimits)){
+    if(!Number.isInteger(next[key])||next[key]<min||next[key]>max)return {error:`Usa un número entero entre ${min} y ${max}.`};
+  }
+  const shape=flowerGeometry(next);
+  if(!shape)return {error:"Con esas medidas no cierra: agrega pliegos al cono o quita caras."};
+  if(!(next.mouth>=0&&next.mouth<=shape.maxMouth))return {error:`La boca puede medir entre 0 y ${shape.maxMouth} cm.`};
+  const fit=(list,size)=>Array.from({length:size},(_,i)=>list[Math.floor((i+.5)*list.length/size)]);
+  const pixels=[...fit(project.pixels.slice(0,project.cone),next.cone),...fit(project.pixels.slice(project.cone),next.tip)];
+  const board=flowerBoard(next);
+  return {values:{...changes,pixels,faceW:board.w,faceH:board.h}};
+}
+export function flowerStrips(project){
   // Cono: el sobrante de la tira de arriba es la cara de abajo, dos tiras por cada par de caras.
   // Punta: 4 caras por punta y 2 triángulos por cara. Con el sobrante bastan la mitad de las tiras.
-  return {cone:2*FACES,tip:FACES*4*(project.reuseTips?1:2)};
+  return {cone:2*project.faces,tip:project.faces*4*(project.reuseTips?1:2)};
 }
-// Parte un triángulo en franjas, una por pliego. "slots" va de la punta a la base.
-function bands(tip,left,right,slots){
+// Parte un triángulo en franjas, una por pliego. "slots" va de la punta a la base
+// y "cut" es la fracción que se quita desde la punta.
+function bands(tip,left,right,slots,cut=0){
   const mix=(end,t)=>tip.map((v,i)=>v+(end[i]-v)*t);
-  return slots.map((index,i)=>{
-    const a=i/slots.length,b=(i+1)/slots.length;
-    return {index,points:[...(i?[mix(left,a),mix(right,a)]:[tip]),mix(right,b),mix(left,b)]};
+  const result=[];
+  slots.forEach((index,i)=>{
+    const a=Math.max(cut,i/slots.length),b=(i+1)/slots.length;
+    if(b-a>EPS)result.push({index,points:[...(a>0?[mix(left,a),mix(right,a)]:[tip]),mix(right,b),mix(left,b)]});
   });
+  return result;
 }
-const coneSlots=[0,1,2,3,4],tipSlots=[5,6,7];
-// Al aprovechar el sobrante, las caras de los lados de cada punta llevan la tira al revés.
-const sideSlots=project=>project.reuseTips?[...tipSlots].reverse():tipSlots;
-export function starCells(project){
-  const c=SIDE/2,top=CONE*LONG,bottom=top+SIDE,mid=[c,top+c],side=sideSlots(project);
+function slotOrder({cone,tip,reuseTips}){
+  const coneSlots=Array.from({length:cone},(_,i)=>i),tipSlots=Array.from({length:tip},(_,i)=>cone+i);
+  // Al aprovechar el sobrante, las caras de los lados de cada punta llevan la tira al revés.
+  return {coneSlots,lower:[...coneSlots].reverse(),tipSlots,sideSlots:reuseTips?[...tipSlots].reverse():tipSlots};
+}
+export function flowerCells(project){
+  const {side,coneSide:top,tipSide,cut}=flowerGeometry(project),board=flowerBoard(project);
+  const {coneSlots,lower,tipSlots,sideSlots}=slotOrder(project);
+  const c=side/2,bottom=top+side,mid=[c,top+c],end=board.top+board.zoom*tipSide,half=board.zoom*c;
   return [
-    ...bands([c,0],[0,top],[SIDE,top],coneSlots),
-    ...bands([c,BOARD.h],[SIDE,bottom],[0,bottom],[...coneSlots].reverse()),
-    ...bands(mid,[0,top],[SIDE,top],tipSlots),
-    ...bands(mid,[SIDE,bottom],[0,bottom],tipSlots),
-    ...bands(mid,[0,bottom],[0,top],side),
-    ...bands(mid,[SIDE,top],[SIDE,bottom],side),
-    // La cara de la punta, al doble de tamaño para poder tocarla.
-    ...bands([250,190],[150,610],[350,610],tipSlots)
-  ].map(({index,points})=>({index,poly:points.map(([x,y])=>[x/BOARD.w,y/BOARD.h])}));
+    ...bands([c,0],[0,top],[side,top],coneSlots),
+    ...bands([c,board.h],[side,bottom],[0,bottom],lower,cut),
+    ...bands(mid,[0,top],[side,top],tipSlots),
+    ...bands(mid,[side,bottom],[0,bottom],tipSlots),
+    ...bands(mid,[0,bottom],[0,top],sideSlots),
+    ...bands(mid,[side,top],[side,bottom],sideSlots),
+    // La cara de la punta, ampliada para poder tocarla.
+    ...bands([board.x,board.top],[board.x-half,end],[board.x+half,end],tipSlots)
+  ].map(({index,points})=>({index,poly:points.map(([x,y])=>[x/board.w,y/board.h])}));
 }
-// Trazos centrales y contorno del tablero.
-export const starSeams=[[[50,0],[50,350]],[[50,450],[50,800]],[[250,190],[250,610]]]
-  .map(line=>line.map(([x,y])=>[x/BOARD.w,y/BOARD.h]));
-export function starTally(project){
-  const strips=starStrips(project),result=new Map();
+// Líneas de guía del tablero: trazos centrales, corte de la boca y punta que se quita.
+export function flowerGuides(project){
+  const {side,coneSide:top,tipSide,cut,cutLength}=flowerGeometry(project),board=flowerBoard(project);
+  const c=side/2,y=board.h-cutLength,half=c*cut;
+  const unit=line=>line.map(([x,v])=>[x/board.w,v/board.h]);
+  return {
+    seams:[[[c,0],[c,top]],[[c,top+side],[c,y]],[[board.x,board.top],[board.x,board.top+board.zoom*tipSide]]].map(unit),
+    removed:cut?unit([[c-half,y],[c+half,y],[c,board.h]]):null,
+    cut:cut?unit([[-side*.12,y],[side*1.12,y]]):null,
+    label:unit([[board.x,board.top+board.zoom*tipSide]])[0],zoom:board.zoom
+  };
+}
+export function flowerTally(project){
+  const strips=flowerStrips(project),{side,cut}=flowerGeometry(project),result=new Map();
   project.pixels.forEach((code,index)=>{
     if(!colors[code])return;
     const item=result.get(code)||{...colors[code],pieces:0,total:0,cm2:0,pliegos:0};
-    const cone=index<CONE,slots=cone?CONE:TIP,near=cone?index:index-CONE;
-    // Fracción de la cara que ocupa la franja número n contada desde la punta.
-    const share=n=>(2*n+1)/slots**2;
-    const faceArea=slots*LONG*SIDE/2;
-    const flip=slots-1-near;
-    item.pieces+=cone?4:8;
-    item.cm2+=FACES*faceArea*(cone?share(near)+share(flip):2*share(near)+2*share(project.reuseTips?flip:near));
+    const cone=index<project.cone,slots=cone?project.cone:project.tip,near=cone?index:index-project.cone;
+    // Fracción de la cara que ocupa la franja n contada desde la punta, sin lo que quita la boca.
+    const share=(n,from=0)=>Math.max(0,((n+1)/slots)**2-Math.max(n/slots,from)**2);
+    const faceArea=slots*project.sheetH*side/2,flip=slots-1-near;
+    item.pieces+=cone?2+(share(flip,cut)>EPS?2:0):8;
+    item.cm2+=project.faces*faceArea*(cone?share(near)+share(flip,cut):2*share(near)+2*share(project.reuseTips?flip:near));
     item.pliegos+=cone?strips.cone:strips.tip;
-    item.total=item.pieces*FACES;
+    item.total=item.pieces*project.faces;
     result.set(code,item);
   });
   return [...result.values()].sort((a,b)=>b.pliegos-a.pliegos);
 }
-export function starSurfaces(project){
-  const result=[],radius=SIDE/(2*Math.sin(Math.PI/FACES)),mid=starSize.height/2,half=SIDE/2,side=sideSlots(project);
-  const add=(tip,left,right,slots,center)=>{
+export function flowerSurfaces(project){
+  const {side,radius,height,reach,cut}=flowerGeometry(project),{coneSlots,lower,tipSlots,sideSlots}=slotOrder(project);
+  const result=[],mid=height/2,half=side/2,center=[0,0,mid],count=project.faces;
+  const add=(tip,left,right,slots,from=0)=>{
     const a=left.map((v,i)=>v-tip[i]),b=right.map((v,i)=>v-tip[i]);
     let normal=[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
     if(normal.reduce((sum,v,i)=>sum+v*(tip[i]-center[i]),0)<0)normal=normal.map(v=>-v);
-    for(const band of bands(tip,left,right,slots))result.push({points:band.points,normal,code:project.pixels[band.index]});
+    for(const band of bands(tip,left,right,slots,from))result.push({points:band.points,normal,code:project.pixels[band.index]});
   };
-  for(let face=0;face<FACES;face++){
-    const [a,b]=[face,face+1].map(n=>2*Math.PI*n/FACES),m=(a+b)/2;
-    const at=(angle,z)=>[radius*Math.cos(angle),radius*Math.sin(angle),mid+z];
-    const [ta,tb,ba,bb]=[at(a,half),at(b,half),at(a,-half),at(b,-half)],center=[0,0,mid];
-    add([0,0,2*mid],ta,tb,coneSlots,center);
-    add([0,0,0],ba,bb,[...coneSlots].reverse(),center);
-    const tip=[starSize.reach*Math.cos(m),starSize.reach*Math.sin(m),mid];
-    add(tip,ta,tb,tipSlots,center);
-    add(tip,ba,bb,tipSlots,center);
-    add(tip,ta,ba,side,center);
-    add(tip,tb,bb,side,center);
+  const angle=face=>2*Math.PI*face/count;
+  const at=(a,z)=>[radius*Math.cos(a),radius*Math.sin(a),mid+z];
+  for(let face=0;face<count;face++){
+    const a=angle(face),b=angle(face+1),m=(a+b)/2;
+    const ta=at(a,half),tb=at(b,half),ba=at(a,-half),bb=at(b,-half),tip=[reach*Math.cos(m),reach*Math.sin(m),mid];
+    add([0,0,height],ta,tb,coneSlots);
+    add([0,0,0],ba,bb,lower,cut);
+    add(tip,ta,tb,tipSlots);
+    add(tip,ba,bb,tipSlots);
+    add(tip,ta,ba,sideSlots);
+    add(tip,tb,bb,sideSlots);
   }
+  // La boca: solo se ve desde abajo y no se exporta como papel.
+  if(cut)result.push({mouth:true,normal:[0,0,-1],points:Array.from({length:count},(_,face)=>at(angle(face),-half).map(v=>v*cut))});
   return result;
 }
