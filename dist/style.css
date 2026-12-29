@@ -38,7 +38,7 @@ h1{font-size:1.55rem;letter-spacing:-.03em;margin:0;overflow-wrap:anywhere}.tag{
 #palette button{position:relative;flex:none;width:44px;height:44px;padding:0;border-radius:50%;border:0;background:none}#palette .swatch{width:100%;height:100%;margin:0;border-radius:50%}#palette button[aria-pressed=true]{outline:3px solid var(--accent);outline-offset:1px}
 .dock .tools{display:grid;grid-template-columns:1fr 1.35fr 1.1fr;gap:.4rem;margin-top:.35rem}.dock .tools button{padding:.4rem .2rem;font-size:.82rem}
 [data-view=original] .dock{display:none}
-.orbit{display:grid;grid-template-columns:1fr 1fr}.orbit button{padding:.45rem .3rem}.orbit button:last-child{grid-column:1/-1}
+.orbit{display:grid;grid-template-columns:1fr 1fr}.orbit button{padding:.45rem .3rem}.orbit button:last-child{grid-column:1/-1}[data-type=girasol] .orbit button:last-child{grid-column:auto}
 #settings,#guide{grid-template-columns:minmax(0,1fr);margin:0 0 .8rem}#guide .details,#settings .details{grid-column:1}.details{padding:1rem}
 #settings .inputs{align-items:end}#settings .actions{display:grid}
 .table-head{margin-top:.8rem;border-radius:16px 16px 0 0;border-bottom:0}.table-head+.table-wrap{border:1px solid #e6e1f3;border-top:0;border-radius:0 0 16px 16px}
@@ -60,3 +60,9 @@ dialog{width:100%;max-width:none;margin:auto 0 0;border:0;border-radius:20px 20p
 @media(max-width:850px){aside{display:none}#openProjects{display:block;margin-left:auto;border-radius:99px;padding:.4rem .95rem}.intro{flex-wrap:wrap;padding-top:.35rem}.intro>div:first-child{flex-wrap:wrap;justify-content:flex-end;flex:1 1 0;gap:.15rem .6rem}.intro #meta{order:3}.popup{width:100%;max-width:none;max-height:90dvh;padding:0 1rem calc(1.2rem + env(safe-area-inset-bottom))}.popup .details{box-shadow:none}}
 .io{margin-left:auto}@media(max-width:850px){#settings .inputs+.actions{display:grid;grid-template-columns:1fr}}@media(max-width:350px){.zoom{gap:.1rem}.zoom span{min-width:2.5rem;font-size:.76rem}.toolbar{gap:.3rem}.io{gap:.25rem}.io button{padding-inline:.35rem}}
 @media(min-width:851px){#palette{gap:.6rem}#palette button{width:2.4rem;height:2.4rem;padding:0;border:0;border-radius:50%;background:none}#palette .swatch{width:100%;height:100%;margin:0;border-radius:50%}#palette button[aria-pressed=true]{outline:3px solid var(--accent);outline-offset:2px}}
+/* Globo girasol */
+:not([data-type=girasol])>.flower-only,[data-type=girasol] .grid-only,[data-type=girasol] #import,[data-type=girasol] [data-view=original],[data-type=girasol] .convert-note{display:none!important}[data-type=girasol] .flower-only:not([hidden]){display:block!important}[data-type=girasol] li.flower-only{display:list-item!important}
+.slots{display:grid;grid-template-columns:5fr 3fr;gap:.9rem;margin-bottom:.8rem}.slots div{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.25rem}.slots span{grid-column:1/-1;grid-row:1;font-size:.78rem;color:var(--muted)}.slots button{grid-row:2;min-width:0;height:44px;padding:0;border:1px solid #0003;border-radius:7px}
+
+@media(max-width:850px){.slots{margin-bottom:.35rem;gap:.7rem}.slots button{height:38px;min-height:38px}.toolbar>.tabs{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}}
+.error{color:#b3121d;font-weight:650}.error:empty{display:none}.cut-note{border-left:4px solid #d3202c;padding-left:.8rem;line-height:1.5}@media(max-width:850px){.flower-only .inputs{align-items:end}}

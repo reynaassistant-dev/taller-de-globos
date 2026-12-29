@@ -1,10 +1,12 @@
-import {palette,chromatic,colors,defaults,cells,area,tally,surfaces,foldedDimensions,rgb,types,typeOf,moldSheets,preset} from "./model.mjs";
+import {palette,chromatic,colors,defaults,cells,area,tally,surfaces,foldedDimensions,rgb,types,typeOf,moldSheets,preset,reach,isFlower,flowerGuides,flowerGeometry,flowerStrips,flowerDefaults,reshapeFlower} from "./model.mjs";
 const $=id=>document.getElementById(id);
 const canvas=$("drawing"), ctx=canvas.getContext("2d");
 const storage="taller-globos-v1";
 const seed={id:"puntilla",name:"Puntilla",type:"puntilla",source:"assets/puntilla.jpg",...defaults,pixels:[]};
 let projects;
 try{projects=JSON.parse(localStorage.getItem(storage))||[seed];}catch{projects=[seed];}
+// Los primeros girasoles de la versión de prueba se llamaban "estrella" y no tenían boca.
+for(const item of projects)if(item.type==="estrella")Object.assign(item,{type:"girasol"},flowerDefaults);
 const totals=items=>items.reduce((sum,item)=>({
   pieces:sum.pieces+item.pieces,total:sum.total+item.total,cm2:sum.cm2+item.cm2,pliegos:sum.pliegos+item.pliegos
 }),{pieces:0,total:0,cm2:0,pliegos:0});
@@ -69,10 +71,11 @@ function setZoom(next){
   box.scrollLeft=cx*box.scrollWidth-box.clientWidth/2;
   box.scrollTop=cy*box.scrollHeight-box.clientHeight/2;
 }
+const flowerFields=["cone","tip","mouth"];
 const history=new Map();
 function remember(){
   const stack=history.get(project.id)||[];
-  stack.push({pixels:[...project.pixels],...Object.fromEntries(fields.map(field=>[field,project[field]]))});
+  stack.push({pixels:[...project.pixels],...Object.fromEntries(flowerFields.map(field=>[field,project[field]])),...Object.fromEntries(fields.map(field=>[field,project[field]]))});
   if(stack.length>50)stack.shift();
   history.set(project.id,stack);
   $("undo").disabled=false;
@@ -132,6 +135,8 @@ function setReference(){
 function refresh(){
   layout=cells(project);
   mesh=[];
+  $("workshop").dataset.type=project.type||"puntilla";
+  $("settingsPopup").dataset.type=project.type||"puntilla";
   $("meta").textContent=`${project.faces} caras · ${fmt(moldSheets(project))} hojas · ${project.sheetW} × ${project.sheetH} cm por pliego`;
   tables();
   render();
@@ -148,8 +153,66 @@ function materials(){
   ];
   $("materials").replaceChildren(...items.map(text=>{const li=document.createElement("li");li.textContent=text;return li;}));
 }
+const flowerInputs={flowerFaces:"faces",flowerCone:"cone",flowerTip:"tip",mouth:"mouth"};
+// Girasol: un botón por pliego de cada tira, para no depender de tocar la franja exacta.
+function slots(){
+  $("slots").hidden=!isFlower(project);
+  if(!isFlower(project))return;
+  const group=(title,from,to)=>{
+    const box=document.createElement("div"),label=document.createElement("span");
+    label.textContent=title;
+    box.append(label,...project.pixels.slice(from,to).map((code,i)=>{
+      const button=document.createElement("button");
+      button.style.background=colors[code]?.hex||"#eeedf4";
+      button.setAttribute("aria-label",`${title}, pliego ${i+1}: ${colors[code]?.name||"sin color"}`);
+      button.onclick=()=>setPixel(from+i);
+      return button;
+    }));
+    return box;
+  };
+  $("slots").replaceChildren(group("Cono",0,project.cone),group("Punta",project.cone,project.pixels.length));
+  $("slots").style.gridTemplateColumns=`${project.cone}fr ${Math.max(2,project.tip)}fr`;
+  const strips=flowerStrips(project),shape=flowerGeometry(project);
+  for(const [id,key] of Object.entries(flowerInputs))$(id).value=project[key];
+  $("flower-strips").textContent=`Conos: ${strips.cone} tiras de ${plural(project.cone,"pliego","pliegos")}. Puntas: ${strips.tip} tiras de ${plural(project.tip,"pliego","pliegos")}.`;
+  const metres=cm=>fmt(Math.round(cm)/100);
+  $("flower-size").textContent=`Armado mide unos ${metres(shape.height-shape.cut*shape.coneHeight)} m de alto y ${metres(shape.width)} m de ancho, de punta a punta.`;
+  const cm=value=>fmt(Math.round(value*10)/10);
+  $("flower-cut").textContent=project.mouth?`Corta cada cara del cono de abajo a ${cm(shape.cutLength)} cm de su punta, medidos por el trazo central. Ahí la cara mide ${cm(shape.mouthSide)} cm de ancho: ${cm(shape.mouthSide/2)} cm a cada lado del trazo.`:"Sin boca: el cono de abajo queda cerrado.";
+  $("flower-ring").textContent=project.mouth?`El aro mide ${cm(project.mouth)} cm de diámetro y necesita ${cm(Math.PI*project.mouth)} cm de alambre, más lo que uses para cerrarlo. La candileja va en el centro.`:"";
+  const {faces,cone,tip,sheetW,sheetH}=project,sheets=[strips.cone*cone,strips.tip*tip];
+  const steps=[
+    ["Cara",`2 triángulos de ${cm(sheetW)} cm = ${cm(shape.side)} cm de ancho. Cono: ${cone} × ${cm(sheetH)} = ${cm(shape.coneSide)} cm de largo. Punta: ${tip} × ${cm(sheetH)} = ${cm(shape.tipSide)} cm.`],
+    ["Pliegos de los conos",`${faces} caras × 2 conos × 2 triángulos = ${4*faces}. Cada tira da 2: ${strips.cone} tiras × ${cone} = ${fmt(sheets[0])} pliegos.`],
+    ["Pliegos de las puntas",`${faces} puntas × 4 caras × 2 triángulos = ${8*faces}. Cada tira da 2: ${strips.tip} tiras × ${tip} = ${fmt(sheets[1])} pliegos.`],
+    ["Total",`${fmt(sheets[0])} + ${fmt(sheets[1])} = ${fmt(sheets[0]+sheets[1])} pliegos.`],
+    ["Alto",`cada cono sube ${cm(shape.coneHeight)} cm, menos que su cara porque va inclinada. 2 conos + ${cm(shape.side)} cm del centro${shape.cut?` − ${cm(shape.cut*shape.coneHeight)} cm que quita la boca`:""} = ${cm(shape.height-shape.cut*shape.coneHeight)} cm.`],
+    ["Ancho",`el centro mide ${cm(2*shape.apothem)} cm y cada punta sale ${cm(shape.tipLength)} cm: ${cm(shape.width)} cm${faces%2?", un poco menos que la suma porque ninguna punta queda justo al frente de otra":""}.`]
+  ];
+  if(project.mouth)steps.push(
+    ["Alambre del aro",`3,1416 × ${cm(project.mouth)} = ${cm(Math.PI*project.mouth)} cm.`],
+    ["Corte de la boca",`${cm(Math.PI*project.mouth)} ÷ ${faces} caras = ${cm(shape.mouthSide)} cm por cara. ${cm(shape.coneSide)} × ${cm(shape.mouthSide)} ÷ ${cm(shape.side)} = ${cm(shape.cutLength)} cm desde la punta.`]);
+  $("flower-math").replaceChildren(...steps.map(([title,text])=>{
+    const li=document.createElement("li"),strong=document.createElement("strong");
+    strong.textContent=`${title}: `;
+    li.append(strong,text);
+    return li;
+  }));
+  const tipColors=project.pixels.slice(cone);
+  $("flower-flip").hidden=tipColors.every((code,i)=>code===tipColors.at(-1-i));
+}
+function setPixel(index){
+  if(project.pixels[index]===color)return;
+  remember();
+  project.pixels[index]=color;
+  mesh=[];
+  save();
+  tables();
+  render();
+}
 function tables(){
   materials();
+  slots();
   const items=tally(project,layout);
   const sum=totals(items);
   $("summary").textContent=`${plural(sum.total,"pieza coloreada","piezas coloreadas")} · ${plural(items.length,"color","colores")} · ${fmt(sum.pliegos)} pliegos mín.`;
@@ -168,7 +231,7 @@ function tables(){
   const ridge=project.faceH*project.belly/100;
   const topSide=Math.hypot(project.faceW/2,ridge);
   const bottomSide=Math.hypot(project.faceW/2,project.faceH-ridge);
-  $("diagonal").textContent=`Ancho máximo a ${fmt(ridge)} cm desde la punta superior (${fmt(project.belly)} %). Bordes inclinados de ${fmt(topSide)} cm arriba y ${fmt(bottomSide)} cm abajo.`;
+  if(!isFlower(project))$("diagonal").textContent=`Ancho máximo a ${fmt(ridge)} cm desde la punta superior (${fmt(project.belly)} %). Bordes inclinados de ${fmt(topSide)} cm arriba y ${fmt(bottomSide)} cm abajo.`;
   const sizes=new Map();
   const fullCell=1/(project.rows*project.cols);
   for(const cell of layout){
@@ -212,6 +275,26 @@ function paint(poly,fill,stroke){
   ctx.fill();
   if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=.8;ctx.stroke();}
 }
+// Boca abierta con el aro, la araña de alambre y la candileja en el centro.
+function drawMouth(points){
+  paint(points,"#1b1626");
+  const middle=points.reduce(([a,b],[x,y])=>[a+x/points.length,b+y/points.length],[0,0]);
+  ctx.strokeStyle="#c9ced8";
+  ctx.lineWidth=1.5;
+  const step=points.length/4;
+  for(let i=0;i<4;i++){
+    ctx.beginPath();
+    ctx.moveTo(...middle);
+    ctx.lineTo(...points[Math.floor(i*step)]);
+    ctx.stroke();
+  }
+  paint(points.map(([x,y])=>[middle[0]+(x-middle[0])*.28,middle[1]+(y-middle[1])*.28]),"#f7a928");
+  ctx.beginPath();
+  points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));
+  ctx.closePath();
+  ctx.lineWidth=3;
+  ctx.stroke();
+}
 function render(){
   const original=view==="original";
   const guide=view==="guide";
@@ -234,13 +317,39 @@ function render(){
   }
   $("hint").textContent=original?(project.source?"Imagen usada para la conversión":"Importa una imagen para verla aquí."):
     view==="3d"?"Arrastra para girar. Pellizca o usa + y − para acercar.":
-      "Selecciona un color y toca una casilla para corregirla.";
+      isFlower(project)?"Elige un color y toca un pliego. Se pinta igual en todas las caras.":"Selecciona un color y toca una casilla para corregirla.";
   if(original||guide)return;
   fitCanvas();
   ctx.clearRect(0,0,size.w,size.h);
   if(view==="grid"){
     const [x,y,w,h]=bounds();
     for(const cell of layout)paint(cell.poly.map(([u,v])=>[x+u*w,y+v*h]),colors[project.pixels[cell.index]]?.hex||"#eeedf4","#aaa6b8");
+    if(isFlower(project)){
+      const guides=flowerGuides(project),spot=([u,v])=>[x+u*w,y+v*h];
+      const trace=line=>{ctx.beginPath();line.forEach((point,i)=>i?ctx.lineTo(...spot(point)):ctx.moveTo(...spot(point)));};
+      ctx.strokeStyle="#60546b";
+      ctx.lineWidth=1.5;
+      ctx.setLineDash([5,4]);
+      for(const line of guides.seams){trace(line);ctx.stroke();}
+      if(guides.removed){trace(guides.removed);ctx.closePath();ctx.strokeStyle="#9a93ab";ctx.stroke();}
+      ctx.setLineDash([]);
+      ctx.font="600 17px system-ui,sans-serif";
+      if(guides.cut){
+        trace(guides.cut);
+        ctx.strokeStyle="#d3202c";
+        ctx.lineWidth=3;
+        ctx.stroke();
+        const [tx,ty]=spot(guides.cut[1]);
+        ctx.fillStyle="#b3121d";
+        ctx.textAlign="left";
+        ctx.fillText(`Corte de la boca: ${fmt(Math.round(flowerGeometry(project).cutLength*10)/10)} cm`,tx+8,ty+6);
+      }
+      ctx.fillStyle="#56617a";
+      ctx.textAlign="center";
+      const [lx,ly]=spot(guides.label);
+      ctx.fillText(`Cara de la punta (×${fmt(guides.zoom)})`,lx,ly+24);
+      return;
+    }
     ctx.beginPath();
     ctx.moveTo(x+w/2,y);
     ctx.lineTo(x+w,y+h*project.belly/100);
@@ -259,10 +368,11 @@ function render(){
   }
   if(!mesh.length)mesh=surfaces(project,layout);
   const c=Math.cos(angle),s=Math.sin(angle),v=Math.cos(tilt),u=Math.sin(tilt);
-  const radius=project.faceW/(2*Math.sin(Math.PI/project.faces));
-  const extent=Math.hypot(radius,(folded.upper+folded.lower)/2);
+  const {radius,extent}=reach(project);
   const scale=zoom3d*Math.min((size.w-(phone.matches?40:130))/(2*radius),(size.h-(phone.matches?40:85))/(2*extent));
-  const projection=mesh.map(poly=>{
+  // El girasol tiene entrantes: se descartan las caras que miran hacia atrás.
+  const front=({normal:n})=>!n||n[2]*u+(n[0]*s+n[1]*c)*v>0;
+  const projection=mesh.filter(front).map(poly=>{
     let depth=0;
     const points=poly.points.map(([x,y,z])=>{
       const a=x*c-y*s,b=x*s+y*c,h=z-(folded.upper+folded.lower)/2;
@@ -273,7 +383,10 @@ function render(){
   });
   projection.sort((a,b)=>a.depth-b.depth);
   for(const poly of projection){
-    const factor=.8+.2*Math.cos((poly.face+.5)*2*Math.PI/project.faces+angle-Math.PI/3);
+    if(poly.mouth){drawMouth(poly.points);continue;}
+    const facing=poly.normal?Math.atan2(poly.normal[1],poly.normal[0]):(poly.face+.5)*2*Math.PI/project.faces;
+    const lift=poly.normal?.12*Math.sign(Math.round(poly.normal[2])):0;
+    const factor=Math.min(1,.8+lift+.2*Math.cos(facing+angle-Math.PI/3));
     const fill=rgb(colors[poly.code]?.hex||"#d4d0e2").map(x=>Math.round(x*factor));
     const tone=`rgb(${fill.join(",")})`;
     paint(poly.points,tone,tone);
@@ -284,19 +397,21 @@ function assignPixel(event){
   const [x,y,w,h]=bounds();
   const u=((event.clientX-rect.left)*size.w/rect.width-x)/w;
   const v=((event.clientY-rect.top)*size.h/rect.height-y)/h;
+  if(isFlower(project)){
+    const hit=layout.find(({poly})=>{
+      const signs=poly.map(([a,b],i)=>{const [c,d]=poly[(i+1)%poly.length];return (c-a)*(v-b)-(d-b)*(u-a);});
+      return signs.every(n=>n>=0)||signs.every(n=>n<=0);
+    });
+    if(hit)setPixel(hit.index);
+    return;
+  }
   const col=Math.floor(u*project.cols),row=Math.floor(v*project.rows);
   const cell=layout.find(cell=>cell.col===col&&cell.row===row);
   if(!cell||!cell.poly.every(([a,b],i)=>{
     const [c,d]=cell.poly[(i+1)%cell.poly.length];
     return (c-a)*(v-b)-(d-b)*(u-a)>=-1e-8;
   }))return;
-  if(project.pixels[cell.index]===color)return;
-  remember();
-  project.pixels[cell.index]=color;
-  mesh=[];
-  save();
-  tables();
-  render();
+  setPixel(cell.index);
 }
 const fingers=new Map();
 const spread=()=>{const [a,b]=[...fingers.values()];return Math.hypot(a[0]-b[0],a[1]-b[1]);};
@@ -336,6 +451,7 @@ for(const button of document.querySelectorAll("[data-orbit]"))button.onclick=()=
     case "right":angle+=Math.PI/8;break;
     case "below":tilt=-.95;break;
     case "above":tilt=.95;break;
+    case "mouth":tilt=-1.45;zoom3d=3;break;
     default:angle=-.7;tilt=.23;zoom3d=1;
   }
   render();
@@ -464,6 +580,16 @@ $("fitSheets").onclick=()=>{
   $("apply").click();
 };
 $("convert").onclick=()=>convert();
+for(const [id,key] of Object.entries(flowerInputs))$(id).onchange=()=>{
+  const value=$(id).value.trim(),{values,error}=reshapeFlower(project,{[key]:value===""?NaN:Number(value)});
+  $("flower-error").textContent=error||"";
+  if(error){$(id).value=project[key];return;}
+  if(Object.entries(values).every(([field,next])=>field==="pixels"?next.join()===project.pixels.join():next===project[field]))return;
+  remember();
+  Object.assign(project,values);
+  save();
+  refresh();
+};
 $("undo").onclick=undo;
 document.addEventListener("keydown",event=>{
   if((event.ctrlKey||event.metaKey)&&!event.shiftKey&&event.key.toLowerCase()==="z"&&!event.target.closest("input,select,textarea")&&!$("workshop").hidden){
@@ -480,13 +606,13 @@ $("clear").onclick=()=>{
   status("Cara limpia. Puedes deshacerlo.");
 };
 $("fill").onclick=()=>{
-  const empty=layout.filter(cell=>!colors[project.pixels[cell.index]]);
-  if(!empty.length)return status("No hay casillas vacías.");
+  const empty=[...new Set(layout.map(cell=>cell.index))].filter(index=>!colors[project.pixels[index]]);
+  if(!empty.length)return status("No hay espacios vacíos.");
   remember();
-  for(const cell of empty)project.pixels[cell.index]=color;
+  for(const index of empty)project.pixels[index]=color;
   save();
   refresh();
-  status(`${fmt(empty.length)} casillas rellenadas con ${colors[color].name}.`);
+  status(`${plural(empty.length,"espacio rellenado","espacios rellenados")} con ${colors[color].name}.`);
 };
 let shot="grid",shotBlob;
 // Dibuja la vista pedida completa, sin acercamiento, y deja la pantalla como estaba.
@@ -535,6 +661,7 @@ $("export").onclick=()=>{
 };
 $("openSettings").onclick=()=>{
   for(const field of fields)$(field).value=project[field];
+  $("flower-error").textContent="";
   $("settingsPopup").showModal();
 };
 $("openProjects").onclick=()=>{renderProjects();$("projectsPopup").showModal();};
@@ -560,11 +687,11 @@ $("csv").onclick=()=>{
   rows.push(["","Total",sum.pieces,sum.total,sum.cm2.toFixed(2).replace(".",","),sum.pliegos].join(";"));
   download("\uFEFFCódigo;Color;Piezas por cara;Piezas totales;Área total (cm²);Pliegos mínimos\n"+rows.join("\n"),"csv","text/csv");
 };
-$("json").onclick=()=>download(JSON.stringify({version:1,geometry:"puntilla",...project},null,2),"json","application/json");
+$("json").onclick=()=>download(JSON.stringify({version:1,geometry:isFlower(project)?"girasol":"puntilla",...project},null,2),"json","application/json");
 $("obj").onclick=()=>{
   if(!foldedDimensions(project)){status("Ajusta las dimensiones de la cara para exportar el 3D.");return;}
   const vertices=[],faces=[];
-  for(const poly of surfaces(project,layout)){
+  for(const poly of surfaces(project,layout).filter(poly=>!poly.mouth)){
     const start=vertices.length;
     const channels=rgb(colors[poly.code]?.hex||"#d4d0e2").join(" ");
     vertices.push(...poly.points.map(p=>p.map(x=>(x/100).toFixed(6)).join(" ")+" "+channels));
@@ -580,7 +707,7 @@ function fillSizes(){
   const type=$("newType").value,kind=types[type];
   const pick=kind.sizes.includes(10)?10:kind.sizes[0];
   $("newSize").replaceChildren(...kind.sizes.map(size=>{
-    const option=new Option(`${sizeLabel(size)} · ${fmt(moldSheets(preset(type,size)))} hojas`,size);
+    const option=new Option(`${type==="girasol"?"10 puntas":sizeLabel(size)} · ${fmt(moldSheets(preset(type,size)))} hojas`,size);
     option.selected=size===pick;
     return option;
   }));
@@ -588,7 +715,7 @@ function fillSizes(){
 }
 function showSheets(){
   const p=preset($("newType").value,Number($("newSize").value));
-  $("newSheets").textContent=`${p.faces} caras · cuadrícula de ${p.cols} × ${p.rows} hojas por cara · ${fmt(moldSheets(p))} hojas de ${p.sheetW} × ${p.sheetH} cm en total.`;
+  $("newSheets").textContent=isFlower(p)?`${p.faces} caras, cada una con su punta · conos de ${p.cone} pliegos y puntas de ${p.tip}, parados de 50 × 70 cm · ${fmt(moldSheets(p))} pliegos en total. Las caras, los pliegos y la boca se cambian en Medidas.`:`${p.faces} caras · cuadrícula de ${p.cols} × ${p.rows} hojas por cara · ${fmt(moldSheets(p))} hojas de ${p.sheetW} × ${p.sheetH} cm en total.`;
 }
 $("newType").replaceChildren(...Object.entries(types).map(([key,kind])=>new Option(kind.name,key)));
 $("newType").onchange=fillSizes;
@@ -601,14 +728,14 @@ $("createForm").onsubmit=event=>{
   const name=new FormData(event.target).get("name").trim();
   if(!name)return;
   const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,"0")).join("");
-  const item={id,name,...defaults,...preset($("newType").value,Number($("newSize").value)),pixels:[]};
+  const item={id,name,...defaults,pixels:[],...preset($("newType").value,Number($("newSize").value))};
   projects.push(item);
   save();
   $("create").close();
   event.target.reset();
   fillSizes();
   open(item);
-  status("Importa una imagen recortada al contorno de una sola cara.");
+  status(isFlower(item)?"Elige un color y toca los pliegos del cono y de la punta.":"Importa una imagen recortada al contorno de una sola cara.");
 };
 $("import").title="Usa una imagen recortada al contorno de una sola cara";
 paintPalette();
