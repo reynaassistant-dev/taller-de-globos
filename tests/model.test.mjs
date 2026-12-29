@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {types,preset,moldSheets,cells,area,tally,palette,chromatic,foldedDimensions,defaults,surfaces,flowerGeometry,reshapeFlower,cutSheets,reshape,recolor,topGeometry,reshapeMold,moldCurve,moldTable,moldVolume,moldSvg,isMold} from "../dist/model.mjs";
+import {types,preset,moldSheets,cells,area,tally,palette,chromatic,foldedDimensions,defaults,surfaces,flowerGeometry,reshapeFlower,cutSheets,reshape,recolor,topGeometry,reshapeMold,moldCurve,moldTable,moldVolume,moldSvg,isMold,straightMouth,suggestedMouth} from "../dist/model.mjs";
 
 test("la escala del cojín da 2·n² hojas", () => {
   for (const [size, sheets] of [[4, 32], [6, 72], [10, 200], [80, 12800]]) {
@@ -147,8 +147,8 @@ test("caja, tricornio y trompo gastan las hojas de su escala", () => {
     ["tricornio", 1, 3], ["tricornio", 3, 27], ["tricornio", 31, 2883], ["trompo", 2, 32], ["trompo", 5, 200]]) {
     assert.equal(moldSheets(preset(type, size)), sheets, `${type} ${size}`);
   }
-  // Semicaja: 4 caras de 8 de ancho con 2 filas rectas, 4 × (8·2 + 8·8/2).
-  assert.equal(moldSheets(preset("semicaja", 8)), 192);
+  // Semicaja: 4 caras de 8 de ancho con 1 fila recta, 4 × (8·1 + 8·8/2).
+  assert.equal(moldSheets(preset("semicaja", 8)), 160);
 });
 
 test("cada corte reparte toda la cara sin huecos ni piezas repetidas", () => {
@@ -162,7 +162,7 @@ test("cada corte reparte toda la cara sin huecos ni piezas repetidas", () => {
 
 test("todos los globos conservan en 3D las medidas del papel", () => {
   for (const [type, kind] of Object.entries(types)) for (const cut of kind.cuts || []) {
-    const p = {...preset(type, kind.sizes.find(n => n >= 4)), cut};
+    const p = {...preset(type, kind.sizes.find(n => n >= 4)), cut, mouth: 0};
     const total = surfaces(p).reduce((sum, poly) => sum + size3d(poly.points), 0);
     assert.ok(Math.abs(total / 3500 - moldSheets(p)) < 1e-6, `${type} ${cut}: ${total / 3500}`);
   }
@@ -170,7 +170,7 @@ test("todos los globos conservan en 3D las medidas del papel", () => {
 
 test("el globo cierra: cada orilla del 3D la comparten dos caras", () => {
   for (const type of ["cojin", "puntilla", "caja", "semicaja", "tricornio", "trompo"]) {
-    const seams = new Map(), p = preset(type, types[type].sizes[1]);
+    const seams = new Map(), p = {...preset(type, types[type].sizes[1]), mouth: 0};
     for (const {points} of surfaces(p)) points.forEach((a, i) => {
       const key = [a, points[(i + 1) % points.length]].map(q => q.map(v => (Math.round(v * 100) / 100 + 0).toFixed(1)).join()).sort().join("|");
       seams.set(key, (seams.get(key) || 0) + 1);
@@ -184,7 +184,7 @@ test("los globos son convexos, así que basta ocultar las caras de atrás", () =
   for (const cols of [2, 5, 9]) for (const center of [1, 6, 30]) shapes.push({...preset("trompo", 2), ...reshape(preset("trompo", 2), {cols, center}).values});
   shapes.push(...shapes.flatMap(p => (types[p.type].cuts || []).slice(1).map(cut => ({...p, cut, pixels: []}))));
   for (const p of shapes) {
-    const polys = surfaces(p), points = polys.flatMap(poly => poly.points);
+    const polys = surfaces({...p, mouth: 0}), points = polys.flatMap(poly => poly.points);
     for (const {out, points: [a]} of polys) {
       const long = Math.hypot(...out);
       assert.ok(points.every(q => q.reduce((sum, v, i) => sum + (v - a[i]) * out[i], 0) / long < 1e-6), `${p.type} ${p.cols} ${p.center}`);
@@ -264,4 +264,32 @@ test("las medidas del molde se validan y el dibujo se conserva", () => {
   assert.ok(values.pixels.every(code => code === "1018"));
   assert.ok(moldSvg(p).startsWith("<svg"));
   assert.ok(!/NaN/.test(moldSvg(p)));
+});
+
+test("la boca sugerida sale de las tablas y solo donde hay dato", () => {
+  const side = (type, size) => suggestedMouth(preset(type, size))?.side;
+  assert.deepEqual([4, 6, 10, 32].map(n => side("cojin", n)), [28, 42, 70, 220]);
+  assert.deepEqual([2, 3, 10, 13].map(n => side("puntilla", n)), [42, 65, 200, 270]);
+  assert.deepEqual([4, 6, 8, 10].map(n => side("caja", n)), [42, 63, 84, 105]);
+  // Caja fuera de la tabla: la décima parte del alto.
+  assert.deepEqual(suggestedMouth(preset("caja", 12)), {side: 126, rule: true});
+  for (const [type, size] of [["cojin", 34], ["puntilla", 14], ["semicaja", 8], ["tricornio", 4], ["trompo", 4]]) assert.equal(suggestedMouth(preset(type, size)), null);
+  assert.equal(suggestedMouth({...preset("cojin", 6), faces: 5}), null);
+  // La puntilla de ejemplo no trae tipo en proyectos viejos.
+  assert.equal(suggestedMouth({...defaults}).side, 200);
+});
+
+test("el corte de la boca calza con el aro en todos los globos", () => {
+  for (const type of ["cojin", "puntilla", "caja", "semicaja", "tricornio", "trompo"]) {
+    const p = {...preset(type, types[type].sizes[2]), mouth: 40}, {ring, cut, max} = straightMouth(p);
+    assert.ok(max >= 40, type);
+    // Cada lado del hueco mide lo que el aro.
+    ring.forEach((a, i) => assert.ok(Math.abs(Math.hypot(...a.map((v, k) => v - ring[(i + 1) % ring.length][k])) - 40) < 1e-6, type));
+    // El 3D pierde justo el triángulo que se corta, y el papel llega hasta el aro.
+    const paper = q => surfaces(q).filter(poly => !poly.mouth).reduce((sum, poly) => sum + size3d(poly.points), 0);
+    const high = type === "trompo" ? Math.sqrt(cut ** 2 - 400) : cut;
+    assert.ok(Math.abs(paper({...p, mouth: 0}) - paper(p) - p.faces * 40 * high / 2) < 1e-4, type);
+    const points = surfaces(p).filter(poly => !poly.mouth).flatMap(poly => poly.points);
+    for (const corner of ring) assert.ok(points.some(q => Math.hypot(...q.map((v, k) => v - corner[k])) < 1e-6), type);
+  }
 });
