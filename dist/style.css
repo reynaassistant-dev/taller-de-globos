@@ -66,4 +66,6 @@ dialog{width:100%;max-width:none;margin:auto 0 0;border:0;border-radius:20px 20p
 
 @media(max-width:850px){.slots{margin-bottom:.35rem;gap:.7rem}.slots button{height:38px;min-height:38px}.toolbar>.tabs{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}}
 .error{color:#b3121d;font-weight:650}.error:empty{display:none}.cut-note{border-left:4px solid #d3202c;padding-left:.8rem;line-height:1.5}@media(max-width:850px){.flower-only .inputs{align-items:end}}
-[data-form=shape] .free-only,[data-form=grid] .shape-only,#workshop:not([data-type=trompo]) .top-only{display:none!important}.shape-only h2{margin-top:1rem}.wide-field{grid-column:1/-1}#built{margin-bottom:0}
+[data-form=mold] .straight-only,[data-form=mold] .free-only,#settingsPopup:not([data-form=mold]) .mold-only,#workshop:not([data-form=mold]) .mold-only,[data-form=shape] .free-only,[data-form=grid] .shape-only,#workshop:not([data-type=trompo]) .top-only{display:none!important}.shape-only h2{margin-top:1rem}.wide-field{grid-column:1/-1}#built{margin-bottom:0}
+.mold-table{max-height:20rem;overflow:auto;border:1px solid var(--line);border-radius:8px}.mold-table table{width:100%}.mold-table th{position:sticky;top:0}.mold-table td,.mold-table th{padding:.35rem .6rem;text-align:right}
+#workshop[data-form=mold] .orbit .flower-only{display:block!important}#workshop[data-form=mold] .orbit button:last-child{grid-column:auto}

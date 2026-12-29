@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {types,preset,moldSheets,cells,area,tally,palette,chromatic,foldedDimensions,defaults,surfaces,flowerGeometry,reshapeFlower,cutSheets,reshape,recolor,topGeometry} from "../dist/model.mjs";
+import {types,preset,moldSheets,cells,area,tally,palette,chromatic,foldedDimensions,defaults,surfaces,flowerGeometry,reshapeFlower,cutSheets,reshape,recolor,topGeometry,reshapeMold,moldCurve,moldTable,moldVolume,moldSvg,isMold} from "../dist/model.mjs";
 
 test("la escala del cojín da 2·n² hojas", () => {
   for (const [size, sheets] of [[4, 32], [6, 72], [10, 200], [80, 12800]]) {
@@ -42,7 +42,7 @@ test("todos los tamaños se pueden armar en 3D", () => {
 
 test("un tamaño fuera de la escala se rechaza", () => {
   assert.throws(() => preset("cojin", 5));
-  assert.throws(() => preset("piao", 4));
+  assert.throws(() => preset("bagda", 4));
 });
 
 test("cada tipo trae los datos de armado", () => {
@@ -220,4 +220,48 @@ test("el trompo cierra en todo el rango de medidas", () => {
     const {values, error} = reshape(preset("trompo", 2), {cols, center});
     assert.ok(error || topGeometry({...values, sheetW: 50, sheetH: 70}), `${cols} ${center}`);
   }
+});
+
+const molds = Object.entries(types).filter(([, kind]) => kind.mold);
+
+test("los gajos de molde suman el contorno del globo y la boca", () => {
+  for (const [type, kind] of molds) for (const size of kind.sizes) {
+    const p = preset(type, size), table = moldTable(p, 5);
+    assert.ok(isMold(p));
+    assert.ok(Math.abs(p.faceW * p.faces - Math.PI * p.wide) < p.wide * .01, `${type} ${size}`);
+    assert.ok(Math.abs(table.at(-1).width * p.faces - Math.PI * p.mouth) < 1e-6);
+    assert.ok(p.faceW <= p.sheetW, "el gajo cabe en un pliego");
+    assert.equal(table[0].width < 1e-9, true);
+    assert.ok(foldedDimensions(p));
+  }
+});
+
+test("el gajo redondo coincide con la fórmula de la esfera", () => {
+  const p = {...preset("redondo", 2), mouth: 0}, long = moldCurve(p).at(-1)[0];
+  assert.ok(Math.abs(long - Math.PI * 100) < .5, String(long));
+  for (const {long: s, width} of moldTable(p, 20)) assert.ok(Math.abs(width - 2 * Math.PI * 100 * Math.sin(s / 100) / p.faces) < .3);
+  assert.ok(Math.abs(moldVolume(p) / 1000 - 4 / 3 * Math.PI) < .02);
+});
+
+test("las piezas del gajo cubren todo el molde y el 3D conserva el papel", () => {
+  for (const [type] of molds) for (const strips of [1, 3]) for (const faces of [6, 16]) {
+    const p = {...preset(type, 2)};
+    Object.assign(p, reshapeMold(p, {strips, faces}).values);
+    const layout = cells(p), paper = layout.reduce((sum, cell) => sum + area(cell.poly), 0) * p.faceW * p.faceH;
+    const table = moldTable(p, .5), sum = table.slice(1).reduce((s, row, i) => s + (row.width + table[i].width) / 2 * (row.long - table[i].long), 0);
+    assert.ok(Math.abs(paper / sum - 1) < .002, `${type} ${paper} ${sum}`);
+    const solid = surfaces(p).filter(poly => !poly.mouth).reduce((s, poly) => s + size3d(poly.points), 0);
+    assert.ok(Math.abs(solid / (paper * faces) - 1) < 1e-6, type);
+  }
+});
+
+test("las medidas del molde se validan y el dibujo se conserva", () => {
+  const p = preset("pera", 3);
+  p.pixels = cells(p).map(() => "1018");
+  for (const bad of [{faces: 5}, {faces: 8.5}, {high: 10}, {wide: NaN}, {mouth: 200}, {strips: 0}]) assert.ok(reshapeMold(p, bad).error, JSON.stringify(bad));
+  const {values} = reshapeMold(p, {strips: 4, high: 400});
+  assert.equal(values.pixels.length, cells({...p, ...values}).length);
+  assert.ok(values.pixels.every(code => code === "1018"));
+  assert.ok(moldSvg(p).startsWith("<svg"));
+  assert.ok(!/NaN/.test(moldSvg(p)));
 });

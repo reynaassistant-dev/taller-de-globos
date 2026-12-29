@@ -57,6 +57,7 @@ export const cuts={
 export const cutOf=project=>cuts[project.cut]?project.cut:"recto";
 // Contorno de la cara, de 0 a 1 en ancho y alto.
 export function outline(project){
+  if(isMold(project)){const line=profile(project);return [...line.map(([y,w])=>[.5+w/2,y]),...line.filter(([,w])=>w>EPS).reverse().map(([y,w])=>[.5-w/2,y])];}
   const {cols,rows}=project,y=cols/rows;
   if(isBox(project))return [[.5,0],[1,y/2],[1,1-y/2],[.5,1],[0,1-y/2],[0,y/2]];
   if(project.type==="trompo")return [[0,0],[1,y],[1,1],[0,1-y]];
@@ -65,6 +66,7 @@ export function outline(project){
 export function cells(project){
   if(isFlower(project))return flowerCells(project);
   if(project.type==="tricornio")return tricornCells(project);
+  if(isMold(project))return moldCells(project);
   const {cols,rows}=project,cut=cutOf(project),shape=outline(project).map(([x,y])=>[x*cols,y*rows]);
   const axis=cols/2,middle=Math.round(isBox(project)?rows/2:rows*project.belly/100);
   // En el corte francés las casillas quedan centradas en el eje y en el ancho máximo.
@@ -99,6 +101,19 @@ function tricornCells(project){
     let parts=[i+j===n-1?[[i,j],[i+1,j],[i,j+1]]:[[i,j],[i+1,j],[i+1,j+1],[i,j+1]]];
     if(cutOf(project)==="triangulos")parts=slice(slice(parts,([a,b])=>a-b),([a,b])=>a+b);
     for(const part of parts)result.push({poly:part.map(place).map(([x,y])=>[mirror?1-x:x,y]),index:result.length});
+  }
+  return result;
+}
+// Gajo de un globo de molde: los pliegos van centrados y cada uno se puede partir en franjas.
+function moldCells(project){
+  const {faceW,faceH,sheetW,sheetH,strips}=project,shape=outline(project),high=sheetH/strips/faceH,wide=sheetW/faceW,result=[];
+  const cols=Math.ceil(1/wide-1e-9),left=.5-cols*wide/2;
+  for(let row=0;row*high<1-EPS;row++){
+    const band=keep(keep(shape,p=>p[1]-row*high),p=>(row+1)*high-p[1]);
+    for(let col=0;col<cols;col++){
+      const poly=keep(keep(band,p=>p[0]-left-col*wide),p=>left+(col+1)*wide-p[0]);
+      if(poly.length>2&&area(poly)>EPS)result.push({poly,index:result.length});
+    }
   }
   return result;
 }
@@ -160,6 +175,7 @@ export function cutSheets(pieces){
   }
   return sheets;
 }
+const pieceSize=(cell,project)=>Math.round(area(cell.poly)*project.faceW*project.faceH/(project.sheetW*project.sheetH)*1e6)/1e6;
 export function tally(project,layout=cells(project)){
   if(isFlower(project))return flowerTally(project);
   const result=new Map();
@@ -169,7 +185,7 @@ export function tally(project,layout=cells(project)){
     const item=result.get(code)||{...colors[code],pieces:0,total:0,cm2:0,pliegos:0,cuts:new Map()};
     item.pieces++;
     item.total+=project.faces;
-    const cm2=area(cell.poly)*project.faceW*project.faceH,size=Math.round(cm2/(project.sheetW*project.sheetH)*1e6)/1e6;
+    const cm2=area(cell.poly)*project.faceW*project.faceH,size=pieceSize(cell,project);
     item.cm2+=cm2*project.faces;
     item.cuts.set(size,(item.cuts.get(size)||0)+project.faces);
     result.set(code,item);
@@ -179,6 +195,7 @@ export function tally(project,layout=cells(project)){
 }
 // Ancho de la cara a cada altura, de 0 a 1. Entre dos puntos el borde es recto.
 function profile(project){
+  if(isMold(project))return moldProfile(project);
   if(isBox(project)){const y=project.cols/project.rows/2;return [[0,0],[y,1],[1-y,1],[1,0]];}
   return [[0,0],[project.belly/100,1],[1,0]];
 }
@@ -213,22 +230,26 @@ export function reach(project){
   const radius=project.faceW/(2*Math.sin(Math.PI/project.faces)),folded=foldedDimensions(project);
   return {radius,extent:Math.hypot(radius,(folded.upper+folded.lower)/2)};
 }
-// Dirección hacia afuera de una pieza, vista desde el centro del globo.
-function outward(points,center){
-  const [a]=points,n=[0,0,0];
+// Dirección hacia afuera de una pieza, vista desde el eje del globo.
+function outward(points){
+  const [a]=points,n=[0,0,0],away=[0,1].map(i=>points.reduce((sum,p)=>sum+p[i],0));
   // Suma todos los lados, por si los primeros puntos quedan en línea recta.
   points.forEach((p,k)=>{
     const u=p.map((v,i)=>v-a[i]),w=points[(k+1)%points.length].map((v,i)=>v-a[i]);
     n[0]+=u[1]*w[2]-u[2]*w[1];n[1]+=u[2]*w[0]-u[0]*w[2];n[2]+=u[0]*w[1]-u[1]*w[0];
   });
-  return n.reduce((sum,v,i)=>sum+v*(a[i]-center[i]),0)<0?n.map(v=>-v):n;
+  return n[0]*away[0]+n[1]*away[1]<0?n.map(v=>-v):n;
 }
 export function surfaces(project,layout=cells(project)){
   if(isFlower(project))return flowerSurfaces(project);
-  const folded=foldedDimensions(project);
-  if(!folded)return [];
-  const center=[0,0,(folded.upper+folded.lower)/2];
-  return (project.type==="trompo"?topSurfaces:bandSurfaces)(project,layout).map(poly=>({...poly,out:outward(poly.points,center)}));
+  if(!foldedDimensions(project))return [];
+  const result=(project.type==="trompo"?topSurfaces:bandSurfaces)(project,layout).map(poly=>({...poly,out:outward(poly.points)}));
+  if(isMold(project)&&project.mouth){
+    // La boca: solo se ve desde abajo y no se exporta como papel.
+    const radius=Math.PI*project.mouth/project.faces/(2*Math.sin(Math.PI/project.faces));
+    result.push({mouth:true,out:[0,0,-1],points:Array.from({length:project.faces},(_,i)=>[radius*Math.cos(2*Math.PI*i/project.faces),radius*Math.sin(2*Math.PI*i/project.faces),0])});
+  }
+  return result;
 }
 function bandSurfaces(project,layout){
   const result=[],line=profile(project),steps=rises(project);
@@ -275,6 +296,7 @@ export function rgb(hex){
 const range=(from,to,step=1)=>Array.from({length:Math.floor((to-from)/step)+1},(_,i)=>from+i*step);
 // Escala de tamaños de los globeros: el tamaño se nombra por el lado de la cuadrícula
 // y el total de hojas sale de que cada cara ocupa la mitad de su rectángulo.
+const moldKit={ring:"redondo, con el diámetro que pongas en Medidas",buchas:"por definir según la boca",ballast:"por definir al probarlo"};
 export const types={
   puntilla:{name:"Puntilla",cuts:["recto","triangulos","invertido"],faces:4,belly:100/3,sizes:range(2,30),grid:k=>({cols:2*k,rows:3*k}),
     ring:"cuadrado o redondo",buchas:"2 rollos de unos 10 cm de largo y 3,5 cm de diámetro",ballast:"opcional"},
@@ -289,9 +311,15 @@ export const types={
     ring:"triangular o redondo",buchas:"por definir según la boca",ballast:"por definir al probarlo"},
   trompo:{name:"Trompo",cuts:["recto","triangulos"],faces:4,sizes:range(2,20),center:n=>2*n,sides:"Pliegos del borde recto",
     ring:"cuadrado o redondo",buchas:"por definir según la boca",ballast:"por definir al probarlo"},
+  // De molde: "ratio" es el ancho sugerido por cada metro de alto. Los tamaños son metros de alto.
+  pera:{name:"Pera",mold:true,sizes:[1,2,3,4,5,6,8,10],ratio:.8,...moldKit},
+  barrica:{name:"Barrica",mold:true,sizes:[1,2,3,4,5,6,8,10],ratio:.65,...moldKit},
+  piao:{name:"Piao",mold:true,sizes:[2,3,4,5,6,8,10],ratio:.7,...moldKit},
+  redondo:{name:"Redondo",mold:true,sizes:[1,2,3,4,5,6,8,10],ratio:1,...moldKit},
   girasol:{name:"Girasol",faces:10,sizes:[1],
     ring:"redondo, con el diámetro que pongas en Medidas",buchas:"por definir según la boca",ballast:"por definir al probarlo"}
 };
+export const isMold=project=>Boolean(types[project.type]?.mold);
 export const isBox=project=>project.type==="caja"||project.type==="semicaja";
 // Globos cuya cara sale de cuántos pliegos llevan, sin medidas sueltas.
 export const isShaped=project=>isBox(project)||project.type==="tricornio"||project.type==="trompo";
@@ -319,6 +347,12 @@ export function reshape(project,changes){
 export const typeOf=project=>types[project.type]||types.puntilla;
 export function moldSheets(project){
   if(isFlower(project)){const strips=flowerStrips(project);return strips.cone*project.cone+strips.tip*project.tip;}
+  // En los de molde el recorte curvo no se aprovecha igual: se cuentan los pliegos que hay que cortar.
+  if(isMold(project)){
+    const pieces=new Map();
+    for(const cell of cells(project)){const size=pieceSize(cell,project);pieces.set(size,(pieces.get(size)||0)+project.faces);}
+    return cutSheets(pieces);
+  }
   if(isShaped(project))return Math.round(area(outline(project))*project.faceW*project.faceH*project.faces/(project.sheetW*project.sheetH)*1e6)/1e6;
   return project.cols*project.rows*project.faces/2;
 }
@@ -329,6 +363,12 @@ export function preset(type,size,sheetW=defaults.sheetW,sheetH=defaults.sheetH){
     const flower={type,size,...flowerDefaults,sheetW:50,sheetH:70,cols:1,rows:8,belly:50,pixels:["1596","1110","1311","1110","1596","1018","1311","1018"]};
     const board=flowerBoard(flower);
     return {...flower,faceW:board.w,faceH:board.h};
+  }
+  if(kind.mold){
+    const high=100*size,wide=Math.round(high*kind.ratio);
+    // Gajos suficientes para que cada uno quepa en el ancho de un pliego.
+    const faces=Math.max(8,2*Math.ceil(Math.PI*wide/(sheetW-2)/2)),mouth=Math.round(wide*.2);
+    return {...molded({type,sheetW,sheetH,faces,high,wide,mouth,strips:1}),size,pixels:[]};
   }
   if(!kind.grid)return {...shaped(type,size,kind.center?.(size),sheetW,sheetH),size,pixels:[]};
   const {cols,rows}=kind.grid(size);
@@ -465,4 +505,72 @@ export function flowerSurfaces(project){
   // La boca: solo se ve desde abajo y no se exporta como papel.
   if(cut)result.push({mouth:true,normal:[0,0,-1],points:Array.from({length:count},(_,face)=>at(angle(face),-half).map(v=>v*cut))});
   return result;
+}
+
+
+// Globos de molde: gajos curvos iguales. Las siluetas son curvas propias del taller.
+// Cada una va de la coronilla a la boca como [radio, bajada], de 0 a 1; m es el radio de la boca.
+const steps=(count,f)=>Array.from({length:count+1},(_,i)=>f(i/count));
+const crown=(depth,radius=1)=>steps(16,t=>[radius*Math.sin(t*Math.PI/2),depth*(1-Math.cos(t*Math.PI/2))]);
+const skirt=(from,m,f)=>steps(24,t=>[m+(1-m)*f(t),from+(1-from)*t]).slice(1);
+const silhouettes={
+  pera:m=>[...crown(.4),...skirt(.4,m,t=>1-t**1.6)],
+  barrica:m=>[...crown(.17,.9),...steps(12,t=>[.9+.1*Math.sin(t*Math.PI/2),.17+.23*t]).slice(1),...skirt(.4,m,t=>1-t**2.6)],
+  piao:m=>[...steps(14,t=>[.17*Math.sin(t*Math.PI*.8),.055*(1-Math.cos(t*Math.PI*.8))]),
+    ...steps(18,t=>[.1+.9*Math.sin(t*Math.PI/2)**1.2,.0995+.3205*t]).slice(1),...skirt(.42,m,t=>(1+Math.cos(t*Math.PI))/2)],
+  redondo:m=>{const end=Math.PI-Math.asin(m);return steps(40,t=>[Math.sin(t*end),(1-Math.cos(t*end))/(1-Math.cos(end))]);}
+};
+// Recorre la silueta y devuelve [largo por la curva, radio] en cm.
+export function moldCurve({type,high,wide,mouth}){
+  const points=silhouettes[type](mouth/wide).map(([r,z])=>[r*wide/2,z*high]);
+  let long=0;
+  return points.map(([r,z],i)=>{
+    if(i)long+=Math.hypot(r-points[i-1][0],z-points[i-1][1]);
+    return [long,r];
+  });
+}
+function moldProfile(project){
+  const curve=moldCurve(project),long=curve.at(-1)[0],widest=Math.max(...curve.map(([,r])=>r));
+  return curve.map(([s,r])=>[s/long,r<1e-9?0:r/widest]);
+}
+// El contorno del globo se reparte por igual entre los gajos.
+export function molded(project){
+  const curve=moldCurve(project),faceH=curve.at(-1)[0],faceW=2*Math.PI*Math.max(...curve.map(([,r])=>r))/project.faces;
+  return {...project,faceW,faceH,cols:Math.ceil(faceW/project.sheetW-1e-9),rows:Math.ceil(faceH/project.sheetH),belly:50};
+}
+export const moldLimits={faces:[6,60],high:[50,2000],wide:[30,2000],strips:[1,10]};
+export function reshapeMold(project,changes){
+  const next={...project,...changes};
+  for(const [key,[min,max]] of Object.entries(moldLimits)){
+    const whole=key==="faces"||key==="strips";
+    if(!(next[key]>=min&&next[key]<=max)||whole&&!Number.isInteger(next[key]))return {error:`Usa un número${whole?" entero":""} entre ${min} y ${max}.`};
+  }
+  const most=Math.floor(next.wide*.6);
+  if(!(next.mouth>=0&&next.mouth<=most))return {error:`La boca puede medir entre 0 y ${most} cm.`};
+  const values=molded(next);
+  return {values:{...values,pixels:recolor(project,values)}};
+}
+// Medidas para trazar el gajo: largo acumulado desde la coronilla y ancho a esa altura.
+export function moldTable(project,every=10){
+  const curve=moldCurve(project),long=curve.at(-1)[0],marks=[];
+  for(let s=0;s<long-1e-6;s+=every)marks.push(s);
+  marks.push(long);
+  let i=1;
+  return marks.map(s=>{
+    while(i<curve.length-1&&curve[i][0]<s)i++;
+    const [[a,ra],[b,rb]]=[curve[i-1],curve[i]],r=ra+(rb-ra)*(b>a?(s-a)/(b-a):0);
+    return {long:s,width:2*Math.PI*r/project.faces};
+  });
+}
+// Litros de aire, sumando rodajas de cono entre puntos de la silueta.
+export function moldVolume({type,high,wide,mouth}){
+  const points=silhouettes[type](mouth/wide).map(([r,z])=>[r*wide/2,z*high]);
+  return points.slice(1).reduce((sum,[r,z],i)=>{const [q,y]=points[i];return sum+Math.PI*(z-y)*(r*r+r*q+q*q)/3;},0)/1000;
+}
+// Molde del gajo a tamaño real, en milímetros.
+export function moldSvg(project){
+  const w=project.faceW*10,h=project.faceH*10,pad=20,cx=pad+w/2,n=v=>v.toFixed(2);
+  const path=outline(project).map(([x,y],i)=>`${i?"L":"M"}${n(pad+x*w)} ${n(pad+y*h)}`).join("")+"Z";
+  const marks=moldTable(project).slice(1,-1).map(({long,width})=>`<path d="M${n(cx-width*5)} ${n(pad+long*10)}H${n(cx+width*5)}"/>`).join("");
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${n(w+2*pad)}mm" height="${n(h+2*pad)}mm" viewBox="0 0 ${n(w+2*pad)} ${n(h+2*pad)}"><path d="${path}" fill="none" stroke="#000" stroke-width="1"/><g fill="none" stroke="#999" stroke-width=".4">${marks}<path stroke-dasharray="8 6" d="M${n(cx)} ${pad}V${n(pad+h)}"/></g></svg>`;
 }
