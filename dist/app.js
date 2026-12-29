@@ -1,4 +1,4 @@
-import {palette,chromatic,colors,defaults,cells,area,tally,surfaces,foldedDimensions,rgb,types,typeOf,moldSheets,preset,reach,isFlower,flowerGuides,flowerGeometry,flowerStrips,flowerDefaults,reshapeFlower,cuts,cutOf,outline,inside,recolor,isShaped,reshape,centerLimits} from "./model.mjs";
+import {palette,chromatic,colors,defaults,cells,area,tally,surfaces,foldedDimensions,rgb,types,typeOf,moldSheets,preset,reach,isFlower,flowerGuides,flowerGeometry,flowerStrips,flowerDefaults,reshapeFlower,cuts,cutOf,outline,inside,recolor,isShaped,reshape,centerLimits,isMold,reshapeMold,moldTable,moldVolume,moldSvg} from "./model.mjs";
 const $=id=>document.getElementById(id);
 const canvas=$("drawing"), ctx=canvas.getContext("2d");
 const storage="taller-globos-v1";
@@ -71,7 +71,7 @@ function setZoom(next){
   box.scrollLeft=cx*box.scrollWidth-box.clientWidth/2;
   box.scrollTop=cy*box.scrollHeight-box.clientHeight/2;
 }
-const flowerFields=["cone","tip","mouth","cut","center","size"];
+const flowerFields=["cone","tip","mouth","cut","center","size","high","wide","strips"];
 const history=new Map();
 // Último diseño pintado a mano. Al probar cortes o tamaños se parte siempre de él, para no deformarlo.
 const drawn=new Map();
@@ -123,7 +123,7 @@ function open(item){
   zoom=zoom3d=1;
   renderProjects();
   $("title").textContent=item.name;
-  $("type").textContent=item.id==="raios"?"Taqueado":`Corte recto · ${typeOf(item).name}`;
+  $("type").textContent=item.id==="raios"?"Taqueado":`${isMold(item)?"De molde":"Corte recto"} · ${typeOf(item).name}`;
   $("workshop").hidden=item.id==="raios";
   $("archive").hidden=item.id!=="raios";
   if(item.id==="raios"){$("meta").textContent="14 gajos";return;}
@@ -142,9 +142,9 @@ function refresh(){
   mesh=[];
   for(const id of ["workshop","settingsPopup"]){
     $(id).dataset.type=project.type||"puntilla";
-    $(id).dataset.form=isFlower(project)?"flower":isShaped(project)?"shape":"grid";
+    $(id).dataset.form=isFlower(project)?"flower":isShaped(project)?"shape":isMold(project)?"mold":"grid";
   }
-  $("meta").textContent=`${project.faces} caras · ${fmt(moldSheets(project))} hojas · ${project.sheetW} × ${project.sheetH} cm por pliego`;
+  $("meta").textContent=`${project.faces} ${isMold(project)?"gajos":"caras"} · ${fmt(moldSheets(project))} hojas · ${project.sheetW} × ${project.sheetH} cm por pliego`;
   tables();
   render();
 }
@@ -161,8 +161,24 @@ function materials(){
   $("materials").replaceChildren(...items.map(text=>{const li=document.createElement("li");li.textContent=text;return li;}));
 }
 // Tipo de corte y, en los globos de medida fija, cuántos pliegos lleva la cara.
+const moldInputs={moldHigh:"high",moldWide:"wide",moldFaces:"faces",moldMouth:"mouth",moldStrips:"strips"};
+function moldSettings(){
+  if(!isMold(project))return;
+  for(const [id,key] of Object.entries(moldInputs))$(id).value=project[key];
+  const cm=value=>fmt(Math.round(value*10)/10);
+  $("mold-size").textContent=`Cada gajo mide ${cm(project.faceH)} cm de largo y ${cm(project.faceW)} cm en lo más ancho. Se cortan ${project.faces} iguales.`;
+  $("mold-wide").hidden=project.cols<2;
+  $("mold-wide").textContent=`El gajo es más ancho que el pliego: lleva ${project.cols} pliegos a lo ancho. Con más gajos cabe en uno.`;
+  $("mold-ring").textContent=project.mouth?`El aro mide ${cm(project.mouth)} cm de diámetro y necesita ${cm(Math.PI*project.mouth)} cm de alambre, más lo que uses para cerrarlo.`:"Sin boca: el globo queda cerrado abajo.";
+  $("mold-volume").textContent=`Inflado le caben unos ${fmt(Math.round(moldVolume(project)/10)/100)} m³ de aire.`;
+  $("mold-table").replaceChildren(...moldTable(project).map(({long,width})=>{
+    const row=document.createElement("tr");
+    row.append(...[long,width/2,width].map(value=>{const td=document.createElement("td");td.textContent=cm(value);return td;}));
+    return row;
+  }));
+}
 function cutSettings(){
-  if(isFlower(project))return;
+  if(isFlower(project)||isMold(project))return;
   const kind=typeOf(project),cut=cutOf(project);
   $("cut").replaceChildren(...(kind.cuts||["recto"]).map(key=>new Option(cuts[key].name,key,false,key===cut)));
   $("cut-note").textContent=cuts[cut].note+(["frances","invertido","escamas","escamas2"].includes(cut)?" El conteo de pliegos es aproximado: supone que los recortes se acomodan bien en cada pliego.":"");
@@ -244,12 +260,13 @@ function tables(){
   materials();
   slots();
   cutSettings();
+  moldSettings();
   const items=tally(project,layout);
   const sum=totals(items);
   $("summary").textContent=`${plural(sum.total,"pieza coloreada","piezas coloreadas")} · ${plural(items.length,"color","colores")} · ${fmt(sum.pliegos)} pliegos mín.`;
   $("sheets-total").textContent=`${fmt(sum.pliegos)} pliegos mínimos`;
-  $("mold-sheets").textContent=`El molde completo equivale a ${fmt(moldSheets(project))} hojas de ${fmt(project.sheetW)} × ${fmt(project.sheetH)} cm.`;
-  $("sheets-detail").textContent=`${project.faces} caras · ${plural(items.length,"color","colores")} · Pliego de ${fmt(project.sheetW)} × ${fmt(project.sheetH)} cm`;
+  $("mold-sheets").textContent=`${isMold(project)?"De un solo color serían":"El molde completo equivale a"} ${fmt(moldSheets(project))} hojas de ${fmt(project.sheetW)} × ${fmt(project.sheetH)} cm.`;
+  $("sheets-detail").textContent=`${project.faces} ${isMold(project)?"gajos":"caras"} · ${plural(items.length,"color","colores")} · Pliego de ${fmt(project.sheetW)} × ${fmt(project.sheetH)} cm`;
   $("sheet-caption").textContent=`Ancho ${fmt(project.sheetW)} cm · Alto ${fmt(project.sheetH)} cm · Punto medio del borde inferior a ${fmt(project.sheetW/2)} cm.`;
   for(const [index,sheet] of [...document.querySelectorAll(".sheet")].entries()){
     sheet.style.aspectRatio=`${project.sheetW} / ${project.sheetH}`;
@@ -262,7 +279,7 @@ function tables(){
   const ridge=project.faceH*project.belly/100;
   const topSide=Math.hypot(project.faceW/2,ridge);
   const bottomSide=Math.hypot(project.faceW/2,project.faceH-ridge);
-  if(!isFlower(project)&&!isShaped(project))$("diagonal").textContent=`Ancho máximo a ${fmt(ridge)} cm desde la punta superior (${fmt(project.belly)} %). Bordes inclinados de ${fmt(topSide)} cm arriba y ${fmt(bottomSide)} cm abajo.`;
+  if(!isFlower(project)&&!isShaped(project)&&!isMold(project))$("diagonal").textContent=`Ancho máximo a ${fmt(ridge)} cm desde la punta superior (${fmt(project.belly)} %). Bordes inclinados de ${fmt(topSide)} cm arriba y ${fmt(bottomSide)} cm abajo.`;
   const sizes=new Map();
   if(isShaped(project)){
     const slants=project.type==="tricornio"?[project.cols*project.sheetW,project.cols*project.sheetH]:[Math.hypot(project.cols*project.sheetW,project.cols*project.sheetH)/(project.type==="trompo"?1:2)];
@@ -626,6 +643,18 @@ for(const [id,key] of [["shapeCols","cols"],["shapeCenter","center"]])$(id).onch
   save();
   refresh();
 };
+for(const [id,key] of Object.entries(moldInputs))$(id).onchange=()=>{
+  const value=$(id).value.trim(),change={[key]:value===""?NaN:Number(value)},{error}=reshapeMold(project,change);
+  $("mold-error").textContent=error||"";
+  if(error){$(id).value=project[key];return;}
+  if(change[key]===project[key])return;
+  const source=original(),{values}=reshapeMold(project,change);
+  remember();
+  Object.assign(project,values,{pixels:recolor(source,values)});
+  drawn.set(project.id,source);
+  save();
+  refresh();
+};
 $("undo").onclick=undo;
 document.addEventListener("keydown",event=>{
   if((event.ctrlKey||event.metaKey)&&!event.shiftKey&&event.key.toLowerCase()==="z"&&!event.target.closest("input,select,textarea")&&!$("workshop").hidden){
@@ -692,12 +721,13 @@ $("export").onclick=()=>{
   const flat=!foldedDimensions(project);
   document.querySelector('[data-shot="3d"]').disabled=flat;
   $("obj").disabled=flat;
+  $("mold-files").hidden=!isMold(project);
   $("exportPopup").showModal();
   showShot(view==="3d"&&!flat?"3d":"grid");
 };
 $("openSettings").onclick=()=>{
   for(const field of fields)$(field).value=project[field];
-  $("flower-error").textContent=$("shape-error").textContent="";
+  $("flower-error").textContent=$("shape-error").textContent=$("mold-error").textContent="";
   $("settingsPopup").showModal();
 };
 $("openProjects").onclick=()=>{renderProjects();$("projectsPopup").showModal();};
@@ -738,13 +768,19 @@ $("obj").onclick=()=>{
     `element face ${faces.length}`,"property list uchar int vertex_indices","end_header"];
   download([...header,...vertices,...faces].join("\n")+"\n","ply","application/octet-stream");
 };
+$("moldSvg").onclick=()=>download(moldSvg(project),"molde.svg","image/svg+xml");
+$("moldCsv").onclick=()=>{
+  const n=value=>value.toFixed(1).replace(".",",");
+  download("\uFEFFLargo desde la coronilla (cm);Medio ancho (cm);Ancho (cm)\n"+moldTable(project).map(({long,width})=>[long,width/2,width].map(n).join(";")).join("\n"),"molde.csv","text/csv");
+};
 const sizeLabel=(type,size)=>{
+  if(types[type].mold)return `${size} m de alto`;
   const {center}=types[type];
   return type==="tricornio"?plural(size,"pliego por borde","pliegos por borde"):center?`${size} de ancho, ${center(size)} ${type==="trompo"?"de borde":"al centro"}`:`${size} × ${size}`;
 };
 function fillSizes(){
   const type=$("newType").value,kind=types[type];
-  const pick=kind.sizes.includes(10)?10:kind.sizes[0];
+  const pick=kind.mold?3:kind.sizes.includes(10)?10:kind.sizes[0];
   $("newSize").replaceChildren(...kind.sizes.map(size=>{
     const option=new Option(`${type==="girasol"?"10 puntas":sizeLabel(type,size)} · ${fmt(moldSheets(preset(type,size)))} hojas`,size);
     option.selected=size===pick;
@@ -754,9 +790,14 @@ function fillSizes(){
 }
 function showSheets(){
   const p=preset($("newType").value,Number($("newSize").value));
-  $("newSheets").textContent=isFlower(p)?`${p.faces} caras, cada una con su punta · conos de ${p.cone} pliegos y puntas de ${p.tip}, parados de 50 × 70 cm · ${fmt(moldSheets(p))} pliegos en total. Las caras, los pliegos y la boca se cambian en Medidas.`:isShaped(p)?`${p.faces} caras · ${fmt(moldSheets(p))} hojas de ${p.sheetW} × ${p.sheetH} cm en total. El ancho${p.center?`, ${p.type==="trompo"?"el borde recto":"el centro"}`:""} y el tipo de corte se cambian en Medidas.`:`${p.faces} caras · cuadrícula de ${p.cols} × ${p.rows} hojas por cara · ${fmt(moldSheets(p))} hojas de ${p.sheetW} × ${p.sheetH} cm en total.`;
+  $("newSheets").textContent=isMold(p)?`${p.faces} gajos de ${fmt(Math.round(p.faceW*10)/10)} × ${fmt(Math.round(p.faceH))} cm · ${fmt(p.wide/100)} m de ancho · ${fmt(moldSheets(p))} hojas. El alto, el ancho, los gajos y la boca se cambian en Medidas.`:isFlower(p)?`${p.faces} caras, cada una con su punta · conos de ${p.cone} pliegos y puntas de ${p.tip}, parados de 50 × 70 cm · ${fmt(moldSheets(p))} pliegos en total. Las caras, los pliegos y la boca se cambian en Medidas.`:isShaped(p)?`${p.faces} caras · ${fmt(moldSheets(p))} hojas de ${p.sheetW} × ${p.sheetH} cm en total. El ancho${p.center?`, ${p.type==="trompo"?"el borde recto":"el centro"}`:""} y el tipo de corte se cambian en Medidas.`:`${p.faces} caras · cuadrícula de ${p.cols} × ${p.rows} hojas por cara · ${fmt(moldSheets(p))} hojas de ${p.sheetW} × ${p.sheetH} cm en total.`;
 }
-$("newType").replaceChildren(...Object.entries(types).map(([key,kind])=>new Option(kind.name,key)));
+$("newType").replaceChildren(...[["Corte recto",false],["De molde",true]].map(([label,mold])=>{
+  const group=document.createElement("optgroup");
+  group.label=label;
+  group.append(...Object.entries(types).filter(([,kind])=>Boolean(kind.mold)===mold).map(([key,kind])=>new Option(kind.name,key)));
+  return group;
+}));
 $("newType").onchange=fillSizes;
 $("newSize").onchange=showSheets;
 fillSizes();
@@ -774,7 +815,7 @@ $("createForm").onsubmit=event=>{
   event.target.reset();
   fillSizes();
   open(item);
-  status(isFlower(item)?"Elige un color y toca los pliegos del cono y de la punta.":isShaped(item)?"Elige un color y toca las piezas. En Medidas puedes cambiar el corte.":"Importa una imagen recortada al contorno de una sola cara.");
+  status(isFlower(item)?"Elige un color y toca los pliegos del cono y de la punta.":isMold(item)?"Elige un color y toca las franjas del gajo. En Medidas puedes agregar más.":isShaped(item)?"Elige un color y toca las piezas. En Medidas puedes cambiar el corte.":"Importa una imagen recortada al contorno de una sola cara.");
 };
 $("import").title="Usa una imagen recortada al contorno de una sola cara";
 paintPalette();
