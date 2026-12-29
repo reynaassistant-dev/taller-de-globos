@@ -6,7 +6,7 @@ const seed={id:"puntilla",name:"Puntilla",type:"puntilla",source:"assets/puntill
 let projects;
 try{projects=JSON.parse(localStorage.getItem(storage))||[seed];}catch{projects=[seed];}
 // Los primeros girasoles de la versión de prueba se llamaban "estrella" y no tenían boca.
-for(const item of projects)if(item.type==="estrella")Object.assign(item,{type:"girasol"},{...flowerDefaults,reuseTips:Boolean(item.reuseTips)});
+for(const item of projects)if(item.type==="estrella")Object.assign(item,{type:"girasol"},flowerDefaults);
 const totals=items=>items.reduce((sum,item)=>({
   pieces:sum.pieces+item.pieces,total:sum.total+item.total,cm2:sum.cm2+item.cm2,pliegos:sum.pliegos+item.pliegos
 }),{pieces:0,total:0,cm2:0,pliegos:0});
@@ -71,7 +71,7 @@ function setZoom(next){
   box.scrollLeft=cx*box.scrollWidth-box.clientWidth/2;
   box.scrollTop=cy*box.scrollHeight-box.clientHeight/2;
 }
-const flowerFields=["cone","tip","mouth","reuseTips"];
+const flowerFields=["cone","tip","mouth"];
 const history=new Map();
 function remember(){
   const stack=history.get(project.id)||[];
@@ -173,14 +173,33 @@ function slots(){
   $("slots").replaceChildren(group("Cono",0,project.cone),group("Punta",project.cone,project.pixels.length));
   $("slots").style.gridTemplateColumns=`${project.cone}fr ${Math.max(2,project.tip)}fr`;
   const strips=flowerStrips(project),shape=flowerGeometry(project);
-  $("reuseTips").checked=Boolean(project.reuseTips);
   for(const [id,key] of Object.entries(flowerInputs))$(id).value=project[key];
   $("flower-strips").textContent=`Conos: ${strips.cone} tiras de ${plural(project.cone,"pliego","pliegos")}. Puntas: ${strips.tip} tiras de ${plural(project.tip,"pliego","pliegos")}.`;
   const metres=cm=>fmt(Math.round(cm)/100);
-  $("flower-size").textContent=`Armado mide unos ${metres(shape.height-shape.cut*shape.coneHeight)} m de alto y ${metres(2*shape.reach)} m de ancho, de punta a punta.`;
+  $("flower-size").textContent=`Armado mide unos ${metres(shape.height-shape.cut*shape.coneHeight)} m de alto y ${metres(shape.width)} m de ancho, de punta a punta.`;
   const cm=value=>fmt(Math.round(value*10)/10);
   $("flower-cut").textContent=project.mouth?`Corta cada cara del cono de abajo a ${cm(shape.cutLength)} cm de su punta, medidos por el trazo central. Ahí la cara mide ${cm(shape.mouthSide)} cm de ancho: ${cm(shape.mouthSide/2)} cm a cada lado del trazo.`:"Sin boca: el cono de abajo queda cerrado.";
   $("flower-ring").textContent=project.mouth?`El aro mide ${cm(project.mouth)} cm de diámetro y necesita ${cm(Math.PI*project.mouth)} cm de alambre, más lo que uses para cerrarlo. La candileja va en el centro.`:"";
+  const {faces,cone,tip,sheetW,sheetH}=project,sheets=[strips.cone*cone,strips.tip*tip];
+  const steps=[
+    ["Cara",`2 triángulos de ${cm(sheetW)} cm = ${cm(shape.side)} cm de ancho. Cono: ${cone} × ${cm(sheetH)} = ${cm(shape.coneSide)} cm de largo. Punta: ${tip} × ${cm(sheetH)} = ${cm(shape.tipSide)} cm.`],
+    ["Pliegos de los conos",`${faces} caras × 2 conos × 2 triángulos = ${4*faces}. Cada tira da 2: ${strips.cone} tiras × ${cone} = ${fmt(sheets[0])} pliegos.`],
+    ["Pliegos de las puntas",`${faces} puntas × 4 caras × 2 triángulos = ${8*faces}. Cada tira da 2: ${strips.tip} tiras × ${tip} = ${fmt(sheets[1])} pliegos.`],
+    ["Total",`${fmt(sheets[0])} + ${fmt(sheets[1])} = ${fmt(sheets[0]+sheets[1])} pliegos.`],
+    ["Alto",`cada cono sube ${cm(shape.coneHeight)} cm, menos que su cara porque va inclinada. 2 conos + ${cm(shape.side)} cm del centro${shape.cut?` − ${cm(shape.cut*shape.coneHeight)} cm que quita la boca`:""} = ${cm(shape.height-shape.cut*shape.coneHeight)} cm.`],
+    ["Ancho",`el centro mide ${cm(2*shape.apothem)} cm y cada punta sale ${cm(shape.tipLength)} cm: ${cm(shape.width)} cm${faces%2?", un poco menos que la suma porque ninguna punta queda justo al frente de otra":""}.`]
+  ];
+  if(project.mouth)steps.push(
+    ["Alambre del aro",`3,1416 × ${cm(project.mouth)} = ${cm(Math.PI*project.mouth)} cm.`],
+    ["Corte de la boca",`${cm(Math.PI*project.mouth)} ÷ ${faces} caras = ${cm(shape.mouthSide)} cm por cara. ${cm(shape.coneSide)} × ${cm(shape.mouthSide)} ÷ ${cm(shape.side)} = ${cm(shape.cutLength)} cm desde la punta.`]);
+  $("flower-math").replaceChildren(...steps.map(([title,text])=>{
+    const li=document.createElement("li"),strong=document.createElement("strong");
+    strong.textContent=`${title}: `;
+    li.append(strong,text);
+    return li;
+  }));
+  const tipColors=project.pixels.slice(cone);
+  $("flower-flip").hidden=tipColors.every((code,i)=>code===tipColors.at(-1-i));
 }
 function setPixel(index){
   if(project.pixels[index]===color)return;
@@ -568,12 +587,6 @@ for(const [id,key] of Object.entries(flowerInputs))$(id).onchange=()=>{
   if(Object.entries(values).every(([field,next])=>field==="pixels"?next.join()===project.pixels.join():next===project[field]))return;
   remember();
   Object.assign(project,values);
-  save();
-  refresh();
-};
-$("reuseTips").onchange=()=>{
-  remember();
-  project.reuseTips=$("reuseTips").checked;
   save();
   refresh();
 };

@@ -57,19 +57,50 @@ export function cells(project){
   }
   return result;
 }
+// Pliegos que hay que cortar para sacar todos los recortes de un color. Cada recorte aprovecha
+// el sobrante de otro pliego del mismo color si cabe: dos de ½ salen de un pliego y el ¼ que
+// sobra de uno de ¾ sirve para un recorte de ¼. "pieces" lleva fracción de pliego → cantidad.
+export function cutSheets(pieces){
+  const groups=[...pieces].sort((a,b)=>b[0]-a[0]);
+  if(groups.some(([size])=>size>1+1e-6))return Math.ceil(groups.reduce((sum,[size,count])=>sum+size*count,0)-1e-6);
+  let sheets=0,spare=[];
+  for(const [size,total] of groups){
+    let left=total;
+    const next=[];
+    const fill=(free,bins)=>{
+      const each=Math.floor(free/size+1e-6),used=Math.min(left,each*bins);
+      if(!each||!used){next.push([free,bins]);return;}
+      left-=used;
+      const full=Math.floor(used/each),rest=used%each;
+      if(full)next.push([free-each*size,full]);
+      if(rest)next.push([free-rest*size,1]);
+      if(bins>full+(rest?1:0))next.push([free,bins-full-(rest?1:0)]);
+    };
+    for(const [free,bins] of spare.sort((a,b)=>a[0]-b[0]))fill(free,bins);
+    if(left){
+      const bins=Math.ceil(left/Math.floor(1/size+1e-6));
+      sheets+=bins;
+      fill(1,bins);
+    }
+    spare=next.filter(([free])=>free>1e-6);
+  }
+  return sheets;
+}
 export function tally(project,layout=cells(project)){
   if(isFlower(project))return flowerTally(project);
   const result=new Map();
   for(const cell of layout){
     const code=project.pixels[cell.index];
     if(!colors[code]) continue;
-    const item=result.get(code)||{...colors[code],pieces:0,total:0,cm2:0,pliegos:0};
+    const item=result.get(code)||{...colors[code],pieces:0,total:0,cm2:0,pliegos:0,cuts:new Map()};
     item.pieces++;
     item.total+=project.faces;
-    item.cm2+=area(cell.poly)*project.faceW*project.faceH*project.faces;
+    const cm2=area(cell.poly)*project.faceW*project.faceH,size=Math.round(cm2/(project.sheetW*project.sheetH)*1e6)/1e6;
+    item.cm2+=cm2*project.faces;
+    item.cuts.set(size,(item.cuts.get(size)||0)+project.faces);
     result.set(code,item);
   }
-  for(const item of result.values()) item.pliegos=Math.ceil(item.cm2/(project.sheetW*project.sheetH)-EPS);
+  for(const item of result.values()) {item.pliegos=cutSheets(item.cuts);delete item.cuts;}
   return [...result.values()].sort((a,b)=>b.total-a.total);
 }
 export function foldedDimensions(project){
@@ -148,7 +179,7 @@ export function preset(type,size,sheetW=defaults.sheetW,sheetH=defaults.sheetH){
 // project.pixels guarda un color por pliego: primero la tira del cono y luego la de la punta,
 // siempre desde el extremo agudo hacia el centro del globo.
 export const flowerLimits={faces:[5,16],cone:[3,10],tip:[1,6]};
-export const flowerDefaults={faces:10,cone:5,tip:3,mouth:60,reuseTips:false};
+export const flowerDefaults={faces:10,cone:5,tip:3,mouth:60};
 export const isFlower=project=>project.type==="girasol";
 export function flowerGeometry(project){
   const {faces,cone,tip,mouth,sheetW,sheetH}=project;
@@ -159,7 +190,9 @@ export function flowerGeometry(project){
   const mouthSide=Math.PI*mouth/faces,cut=mouthSide/side;
   const coneHeight=Math.sqrt(coneSide**2-apothem**2);
   const tipLength=Math.sqrt(tipSide**2-(side/2)**2);
-  return {side,coneSide,tipSide,apothem,radius,coneHeight,reach:apothem+tipLength,height:2*coneHeight+side,
+  return {side,coneSide,tipSide,apothem,radius,coneHeight,tipLength,reach:apothem+tipLength,
+    // Con caras impares ninguna punta queda justo al frente de otra.
+    width:2*(apothem+tipLength)*(faces%2?Math.cos(Math.PI/(2*faces)):1),height:2*coneHeight+side,
     cut,mouthSide,cutLength:cut*coneSide,maxMouth:Math.floor(.7*side*faces/Math.PI)};
 }
 export function flowerBoard({cone,tip,sheetW,sheetH}){
@@ -182,9 +215,9 @@ export function reshapeFlower(project,changes){
   return {values:{...changes,pixels,faceW:board.w,faceH:board.h}};
 }
 export function flowerStrips(project){
-  // Cono: el sobrante de la tira de arriba es la cara de abajo, dos tiras por cada par de caras.
-  // Punta: 4 caras por punta y 2 triángulos por cara. Con el sobrante bastan la mitad de las tiras.
-  return {cone:2*project.faces,tip:project.faces*4*(project.reuseTips?1:2)};
+  // Cada tira cortada en diagonal da dos triángulos y se usan los dos. Cada cara lleva dos:
+  // 2 conos por cada cara del globo y 4 caras por cada punta.
+  return {cone:2*project.faces,tip:4*project.faces};
 }
 // Parte un triángulo en franjas, una por pliego. "slots" va de la punta a la base
 // y "cut" es la fracción que se quita desde la punta.
@@ -197,10 +230,10 @@ function bands(tip,left,right,slots,cut=0){
   });
   return result;
 }
-function slotOrder({cone,tip,reuseTips}){
+function slotOrder({cone,tip}){
   const coneSlots=Array.from({length:cone},(_,i)=>i),tipSlots=Array.from({length:tip},(_,i)=>cone+i);
-  // Al aprovechar el sobrante, las caras de los lados de cada punta llevan la tira al revés.
-  return {coneSlots,lower:[...coneSlots].reverse(),tipSlots,sideSlots:reuseTips?[...tipSlots].reverse():tipSlots};
+  // El sobrante sale con la tira al revés: con él se arman las caras de los lados de cada punta.
+  return {coneSlots,lower:[...coneSlots].reverse(),tipSlots,sideSlots:[...tipSlots].reverse()};
 }
 export function flowerCells(project){
   const {side,coneSide:top,tipSide,cut}=flowerGeometry(project),board=flowerBoard(project);
@@ -239,7 +272,7 @@ export function flowerTally(project){
     const share=(n,from=0)=>Math.max(0,((n+1)/slots)**2-Math.max(n/slots,from)**2);
     const faceArea=slots*project.sheetH*side/2,flip=slots-1-near;
     item.pieces+=cone?2+(share(flip,cut)>EPS?2:0):8;
-    item.cm2+=project.faces*faceArea*(cone?share(near)+share(flip,cut):2*share(near)+2*share(project.reuseTips?flip:near));
+    item.cm2+=project.faces*faceArea*(cone?share(near)+share(flip,cut):2*share(near)+2*share(flip));
     item.pliegos+=cone?strips.cone:strips.tip;
     item.total=item.pieces*project.faces;
     result.set(code,item);
